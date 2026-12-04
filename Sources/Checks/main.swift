@@ -87,4 +87,11 @@ let beforeBrokenLoad = reloaded.search("report")
 try! Data([2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255, 255, 255, 255, 255, 0]).write(to: savedFile)
 check(!reloaded.load(from: savedFile) && reloaded.search("report") == beforeBrokenLoad, "a broken file is refused and changes nothing")
 
+// "after reload.txt" was added without telling `index`, as when macOS drops its change events.
+try! FileManager.default.removeItem(atPath: root + "/Documents/new report.txt")
+try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: root + "/Documents")
+check(index.search("after reload").isEmpty, "the index has not seen the missed change yet")
+index.refreshChangedFolders()
+check(index.search("after reload").count == 1 && names("new report").isEmpty, "refreshChangedFolders finds files added and removed in folders whose modified time changed")
+
 exit(failures == 0 ? 0 : 1)

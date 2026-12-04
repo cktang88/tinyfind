@@ -12,6 +12,7 @@ let savedFile = URL(fileURLWithPath: NSTemporaryDirectory() + "fsbench-index.bin
 print("crawl: \(Int(time { index.rebuild() })) ms, \(index.count) entries")
 print("save:  \(Int(time { index.save(to: savedFile) })) ms")
 print("load:  \(Int(time { _ = FileIndex(root: NSHomeDirectory()).load(from: savedFile) })) ms")
+print("check folders for missed changes: \(Int(time { index.refreshChangedFolders() })) ms")
 
 let queries = CommandLine.arguments.count > 1 ? Array(CommandLine.arguments.dropFirst()) : ["a", "readme", "package json", "zzqx"]
 for query in queries {

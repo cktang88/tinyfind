@@ -2,16 +2,23 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-/// A floating window that takes typing without pulling you out of the app you were in.
+/// A floating panel that takes typing while the app you were in stays in front, like Spotlight.
+/// Built the way Maccy builds its panel: non-activating, brought up with orderFrontRegardless + makeKey,
+/// and closed at once when it loses focus. It never activates TinyFind; doing that sends your keys astray.
 final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var top: CGFloat = 0  // the window grows and shrinks downward from here
-    private var isOpen = false  // not alphaValue, which reads mid-fade values
+    private var isOpen = false
 
     init(model: SearchModel) {
         self.model = model
         // A see-through window the size of SearchView, which draws the rounded panel inside it.
-        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init(contentRect: .zero, styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        isFloatingPanel = true
+        level = .statusBar
+        collectionBehavior = [.auxiliary, .stationary, .moveToActiveSpace, .fullScreenAuxiliary]
+        hidesOnDeactivate = false
+        animationBehavior = .none
         backgroundColor = .clear
         isOpaque = false
         if #available(macOS 26.0, *) {
@@ -19,13 +26,11 @@ final class SearchPanel: NSPanel {
         } else {
             hasShadow = true
         }
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         contentView = NSHostingView(rootView: SearchView(model: model))
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handle(event) ?? event }
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { true }  // so the search field can take typing
 
     override func setFrame(_ frame: NSRect, display: Bool) {
         super.setFrame(frame.offsetBy(dx: 0, dy: top - frame.maxY), display: display)
@@ -42,7 +47,7 @@ final class SearchPanel: NSPanel {
     }
 
     func toggle() {
-        isOpen && isVisible ? hide() : show()  // also opens if something else took it off screen
+        isOpen ? hide() : show()
     }
 
     func show() {
@@ -52,21 +57,14 @@ final class SearchPanel: NSPanel {
         top = screen.maxY - screen.height * 0.12
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: top))
         alphaValue = 0
-        NSApp.activate()  // so the app you were in can't take focus back and close the panel
-        makeKeyAndOrderFront(nil)
+        orderFrontRegardless()
+        makeKey()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 }
     }
 
-    /// Fades out quickly, then leaves the screen, unless it was shown again meanwhile.
     func hide() {
-        guard isOpen else { return }
         isOpen = false
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; animator().alphaValue = 0 }) { [self] in
-            if !isOpen {
-                orderOut(nil)
-                NSApp.hide(nil)  // hands focus back to the app you came from
-            }
-        }
+        orderOut(nil)
     }
 
     /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, Esc hides.

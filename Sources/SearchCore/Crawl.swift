@@ -68,6 +68,7 @@ extension FileIndex {
     }
 
     private func refresh(_ folder: Int32, at path: String, children: [Int32]) {
+        entries[Int(folder)].modified = modifiedTime(path)  // so refreshChangedFolders sees it as current
         let rules = rules(for: path)
         var onDisk = Dictionary(list(path, rules: rules).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         var gone: [Int32] = []
@@ -85,6 +86,22 @@ extension FileIndex {
                 crawl(child, at: path + "/" + item.name, rules: rules)
             }
         }
+    }
+
+    /// For when macOS lost track of changes: re-lists only the folders whose modified time moved.
+    /// Adding, removing or renaming anything in a folder changes the folder's own modified time,
+    /// so one quick check per folder replaces listing everything again.
+    public func refreshChangedFolders() {
+        let all = folders.map { (path: $0.key, modified: entries[Int($0.value)].modified) }
+        let chunks = ProcessInfo.processInfo.activeProcessorCount * 4  // one stat per folder, so spread them over every core
+        var changedPerChunk = [[String]](repeating: [], count: chunks)
+        changedPerChunk.withUnsafeMutableBufferPointer { changedPerChunk in
+            DispatchQueue.concurrentPerform(iterations: chunks) { chunk in
+                let range = (all.count * chunk / chunks)..<(all.count * (chunk + 1) / chunks)
+                changedPerChunk[chunk] = all[range].filter { modifiedTime($0.path) != $0.modified }.map(\.path)
+            }
+        }
+        refresh(Array(changedPerChunk.joined()))
     }
 
     /// Lists a folder and everything below it again from scratch. The root needs a rebuild instead.
@@ -117,6 +134,11 @@ extension FileIndex {
     private func fileExtension(_ name: String) -> String {
         guard let dot = name.lastIndex(of: ".") else { return "" }
         return name[name.index(after: dot)...].lowercased()
+    }
+
+    private func modifiedTime(_ path: String) -> UInt32 {
+        var info = stat()
+        return lstat(path, &info) == 0 ? UInt32(clamping: info.st_mtimespec.tv_sec) : 0
     }
 
     private func diskID(_ path: String) -> dev_t {

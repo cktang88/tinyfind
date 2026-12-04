@@ -1,7 +1,7 @@
 import Foundation
 
 /// The index kept current while the app runs: loads the saved copy, follows file events, and saves.
-/// The index is only touched on one queue. Searches wait for small updates there, never for a rebuild.
+/// The index is only touched on one queue, so searches simply wait for updates there.
 public final class LiveIndex {
     public var onUpdate: ((_ fileCount: Int) -> Void)?  // called on the main thread
 
@@ -12,11 +12,6 @@ public final class LiveIndex {
     private var index: FileIndex
     private var watcher: FolderWatcher?
     private var pendingSearch: DispatchWorkItem?  // main thread only
-
-    private var rebuildWanted = false
-    private var rebuilding = false
-    private var lastRebuild = Date.distantPast
-    private var changedWhileRebuilding: [String] = []
 
     public init(root: String, savedFile: URL) {
         self.root = root
@@ -55,36 +50,10 @@ public final class LiveIndex {
     }
 
     private func handle(_ changes: FolderWatcher.Changes) {
-        if changes.historyLost || changes.foldersToRescan.contains(root) {
-            rebuildWanted = true
-        }
-        if rebuilding {
-            changedWhileRebuilding += changes.folders + changes.foldersToRescan
-        }
         index.apply(changes)
-        if rebuildWanted {
-            rebuildInBackground()
-        }
-    }
-
-    /// For when macOS lost track of changes. Builds a fresh index at low priority (the efficiency cores)
-    /// while the current one keeps answering, then swaps it in. At most once every 10 minutes.
-    private func rebuildInBackground() {
-        guard !rebuilding, Date().timeIntervalSince(lastRebuild) > 600 else { return }
-        rebuildWanted = false
-        rebuilding = true
-        changedWhileRebuilding = []
-        DispatchQueue.global(qos: .utility).async { [self] in
-            let fresh = FileIndex(root: root)
-            fresh.rebuild()
-            queue.async { [self] in
-                fresh.refresh(changedWhileRebuilding)
-                index = fresh
-                rebuilding = false
-                lastRebuild = Date()
-                index.save(to: savedFile)
-                reportUpdate()
-            }
+        if changes.historyLost || changes.foldersToRescan.contains(root) {
+            index.refreshChangedFolders()  // macOS lost track of some changes: find them by folder modified times
+            reportUpdate()
         }
     }
 

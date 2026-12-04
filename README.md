@@ -13,7 +13,7 @@ Small on purpose: Apple frameworks only, no network code, no third-party package
 - Skips hidden files, git worktrees, anything in a `.gitignore`, and dependency, cache and build folders (see `Crawl.swift`).
 - Builds its index once (about 4 s on all cores) and saves it. Later starts load it in about 0.3 s, then catch up on anything that changed while it was closed from macOS's file event history.
 - Searches take 3–30 ms over 650k files on an M-series Mac. Ties go to the most recently modified file.
-- If macOS drops file events (a very busy disk), it rebuilds in the background at low priority, at most every 10 minutes.
+- If macOS drops file events (a very busy disk), it checks every folder's modified time (about 0.2 s on all cores) and re-lists only the folders that changed, instead of crawling everything again.
 
 Checks and speed:
 
