@@ -30,7 +30,7 @@ struct SearchView: View {
         .frame(width: 680)
         .modifier(SystemBackground())
         .padding(40)  // room for the system shadow, which the window edge would otherwise cut off
-        .onAppear { typing = true }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in typing = true }
     }
 
     private var searchBar: some View {

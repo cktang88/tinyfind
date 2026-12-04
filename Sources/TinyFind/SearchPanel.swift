@@ -52,6 +52,7 @@ final class SearchPanel: NSPanel {
         top = screen.maxY - screen.height * 0.12
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: top))
         alphaValue = 0
+        NSApp.activate()  // so the app you were in can't take focus back and close the panel
         makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 }
     }
@@ -63,7 +64,7 @@ final class SearchPanel: NSPanel {
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; animator().alphaValue = 0 }) { [self] in
             if !isOpen {
                 orderOut(nil)
-                NSApp.deactivate()  // hand focus back to the app you came from, or the next ⌥Space fights it
+                NSApp.hide(nil)  // hands focus back to the app you came from
             }
         }
     }
