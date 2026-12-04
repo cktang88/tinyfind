@@ -3,13 +3,29 @@ import Foundation
 extension FileIndex {
     /// Paths whose name holds every word typed, best first.
     public func search(_ text: String, limit: Int = 50) -> [String] {
-        let words = text.split(separator: " ").map { searchKey(String($0)) }
-        guard !words.isEmpty else { return [] }
-        let best = entries.indices
-            .compactMap { i in score(entries[i], words).map { (i, $0) } }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0 < $1.0 }  // ties keep index order
-            .prefix(limit)
-        return best.map { path(of: Int32($0.0)) }
+        guard !words(in: text).isEmpty else { return [] }
+        // Split the list into chunks, score them on every core, keep each chunk's best, then merge.
+        // Each chunk makes its own words: cores that share an array slow each other down by counting references to it.
+        let chunks = ProcessInfo.processInfo.activeProcessorCount * 4
+        var bestPerChunk = [[(Int, Int)]](repeating: [], count: chunks)
+        bestPerChunk.withUnsafeMutableBufferPointer { bestPerChunk in
+            DispatchQueue.concurrentPerform(iterations: chunks) { chunk in
+                let range = (entries.count * chunk / chunks)..<(entries.count * (chunk + 1) / chunks)
+                let words = words(in: text)
+                let found = range.compactMap { i in score(entries[i], words).map { (i, $0) } }
+                bestPerChunk[chunk] = Array(found.sorted(by: ranksHigher).prefix(limit))
+            }
+        }
+        return bestPerChunk.joined().sorted(by: ranksHigher).prefix(limit).map { path(of: Int32($0.0)) }
+    }
+
+    private func words(in text: String) -> [[UInt8]] {
+        text.split(separator: " ").map { searchKey(String($0)) }
+    }
+
+    /// Higher score first; ties keep index order, so results never shuffle.
+    private func ranksHigher(_ a: (index: Int, score: Int), _ b: (index: Int, score: Int)) -> Bool {
+        a.score != b.score ? a.score > b.score : a.index < b.index
     }
 
     private func score(_ entry: Entry, _ words: [[UInt8]]) -> Int? {

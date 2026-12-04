@@ -1,3 +1,4 @@
+import CoreServices
 import Foundation
 
 struct Entry {
@@ -14,6 +15,7 @@ public final class FileIndex {
     public let root: String
     var entries: [Entry] = []
     var folders: [String: Int32] = [:]  // indexed folders by path, for applying changes
+    public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
 
     public init(root: String) {
         self.root = root
@@ -22,10 +24,21 @@ public final class FileIndex {
     public var count: Int { entries.count }
 
     public func rebuild() {
+        eventID = FSEventsGetCurrentEventId()
         entries = []
         folders = [:]
         let top = add(name: root, isFolder: true, parent: -1)
         crawl(top, at: root, rules: [])
+    }
+
+    /// Brings the index up to date with a batch of file system events.
+    public func apply(_ changes: FolderWatcher.Changes) {
+        if changes.needsFullRescan {
+            rebuild()
+        } else {
+            refresh(changes.folders)
+        }
+        eventID = max(eventID, changes.lastEventID)
     }
 
     func add(name: String, isFolder: Bool, parent: Int32) -> Int32 {

@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>FileSearch</string>
+    <string>TinyFind</string>
     <key>CFBundleIdentifier</key>
-    <string>local.filesearch</string>
+    <string>local.tinyfind</string>
     <key>CFBundleExecutable</key>
-    <string>FileSearch</string>
+    <string>TinyFind</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

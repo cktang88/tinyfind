@@ -1,4 +1,4 @@
-import Darwin
+import Foundation
 
 /// Always skipped, git repo or not: dependencies, caches, build output and system folders.
 private let skippedNames: Set<String> = [
@@ -11,32 +11,64 @@ private let packageExtensions: Set<String> = ["app", "bundle", "framework", "pho
 
 extension FileIndex {
     /// Adds everything inside a folder, and inside the folders below it.
+    /// Every core takes folders from one shared pile and lists them at the same time; adding to the index takes turns.
     func crawl(_ folder: Int32, at path: String, rules: [GitIgnore]) {
         let disk = diskID(path)
-        var stack = [(folder, path, rules)]
-        while let (folder, path, inherited) = stack.popLast() {
-            guard diskID(path) == disk else { continue }  // stay off other disks and network mounts
-            folders[path] = folder
-            let rules = inherited + (GitIgnore(folder: path).map { [$0] } ?? [])
-            for (name, isFolder) in list(path, rules: rules) {
-                let child = add(name: name, isFolder: isFolder, parent: folder)
-                if isFolder && opens(name) {
-                    stack.append((child, path + "/" + name, rules))
+        let turn = NSCondition()
+        var pile = [(folder, path, rules)]
+        var listing = 0  // folders being listed right now; more may land on the pile
+
+        func next() -> (Int32, String, [GitIgnore])? {
+            turn.lock()
+            defer { turn.unlock() }
+            while pile.isEmpty && listing > 0 { turn.wait() }
+            guard let folder = pile.popLast() else { turn.broadcast(); return nil }
+            listing += 1
+            return folder
+        }
+
+        DispatchQueue.concurrentPerform(iterations: ProcessInfo.processInfo.activeProcessorCount) { _ in
+            while let (folder, path, inherited) = next() {
+                let onSameDisk = diskID(path) == disk  // stay off other disks and network mounts
+                let rules = inherited + (GitIgnore(folder: path).map { [$0] } ?? [])
+                let items = onSameDisk ? list(path, rules: rules) : []
+                turn.lock()
+                if onSameDisk { folders[path] = folder }
+                for (name, isFolder) in items {
+                    let child = add(name: name, isFolder: isFolder, parent: folder)
+                    if isFolder && opens(name) {
+                        pile.append((child, path + "/" + name, rules))
+                    }
                 }
+                listing -= 1
+                turn.broadcast()
+                turn.unlock()
             }
         }
     }
 
-    /// Re-lists a folder that changed: adds new names and marks missing ones gone.
-    public func refresh(_ path: String) {
-        guard let folder = folders[path] else { return }
+    /// Re-lists folders that changed: adds new names and marks missing ones gone.
+    /// Unknown paths are skipped: they are ignored, or new and found through their parent.
+    public func refresh(_ paths: [String]) {
+        let changed = Set(paths.compactMap { folders[$0] })
+        guard !changed.isEmpty else { return }
+        var children: [Int32: [Int32]] = [:]  // one pass over everything, however many folders changed
+        for i in entries.indices where !entries[i].isGone && changed.contains(entries[i].parent) {
+            children[entries[i].parent, default: []].append(Int32(i))
+        }
+        for folder in changed where !entries[Int(folder)].isGone {
+            refresh(folder, at: path(of: folder), children: children[folder] ?? [])
+        }
+    }
+
+    private func refresh(_ folder: Int32, at path: String, children: [Int32]) {
         let rules = rules(for: path)
         var onDisk = Dictionary(list(path, rules: rules), uniquingKeysWith: { first, _ in first })
-        for i in entries.indices where entries[i].parent == folder && !entries[i].isGone {
-            if onDisk[entries[i].name] == entries[i].isFolder {
-                onDisk[entries[i].name] = nil
+        for i in children where !entries[Int(i)].isGone {
+            if onDisk[entries[Int(i)].name] == entries[Int(i)].isFolder {
+                onDisk[entries[Int(i)].name] = nil
             } else {
-                markGone(Int32(i))
+                markGone(i)
             }
         }
         for (name, isFolder) in onDisk {

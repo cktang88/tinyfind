@@ -12,18 +12,28 @@ final class SearchModel: ObservableObject {
     private let queue = DispatchQueue(label: "index", qos: .userInitiated)
     private var watcher: FolderWatcher?
 
+    private let savedIndex = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("TinyFind/index.bin")
+
     init(root: String) {
         index = FileIndex(root: root)
-        // Started before the crawl, so changes made while it runs wait in the queue and are applied after.
-        watcher = FolderWatcher(path: root, queue: queue) { [index] folders in folders.forEach(index.refresh) }
         queue.async { [self] in
-            index.rebuild()
+            if !index.load(from: savedIndex) {
+                index.rebuild()
+                index.save(to: savedIndex)
+            }
+            // Replays every change since the index was saved, then keeps watching.
+            watcher = FolderWatcher(path: root, since: index.eventID, queue: queue) { [index] in index.apply($0) }
             let count = index.count
             DispatchQueue.main.async {
                 self.status = "\(count.formatted()) files"
                 self.search()
             }
         }
+    }
+
+    func save() {
+        queue.sync { index.save(to: savedIndex) }
     }
 
     func search() {

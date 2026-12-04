@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "FileSearch",
+    name: "TinyFind",
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "SearchCore"),
-        .executableTarget(name: "FileSearch", dependencies: ["SearchCore"]),
+        .executableTarget(name: "TinyFind", dependencies: ["SearchCore"]),
         .executableTarget(name: "fsbench", dependencies: ["SearchCore"], path: "Sources/Bench"),
         .executableTarget(name: "fscheck", dependencies: ["SearchCore"], path: "Sources/Checks"),
     ],

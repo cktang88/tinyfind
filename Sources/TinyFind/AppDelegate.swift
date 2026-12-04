@@ -2,12 +2,17 @@ import AppKit
 import Carbon.HIToolbox
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let model = SearchModel(root: NSHomeDirectory())
     private var panel: SearchPanel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        panel = SearchPanel(model: SearchModel(root: NSHomeDirectory()))
+        panel = SearchPanel(model: model)
         registerHotKey()
         panel.show()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.save()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

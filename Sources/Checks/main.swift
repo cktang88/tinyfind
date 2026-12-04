@@ -44,7 +44,18 @@ check(names("zzz").isEmpty && names(" ").isEmpty, "no match and empty query retu
 
 make("Documents/new report.txt")
 try! FileManager.default.removeItem(atPath: root + "/Documents/old")
-index.refresh(root + "/Documents")
+index.refresh([root + "/Documents"])
 check(names("report") == ["Report.pdf", "my-report-tool", "new report.txt"], "refresh adds new files and drops a deleted folder's contents")
+
+let savedFile = URL(fileURLWithPath: root + "/saved.bin")
+index.save(to: savedFile)
+let reloaded = FileIndex(root: root)
+check(reloaded.load(from: savedFile) && reloaded.search("report") == index.search("report"), "saved index loads back the same")
+make("Documents/after reload.txt")
+reloaded.refresh([root + "/Documents"])
+check(reloaded.search("after reload").count == 1, "a loaded index still picks up changes")
+check(!FileIndex(root: "/elsewhere").load(from: savedFile), "a saved index for another folder is refused")
+try! Data([1, 2, 3, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0]).write(to: savedFile)
+check(!reloaded.load(from: savedFile) && reloaded.search("report").count == 3, "a broken file is refused and changes nothing")
 
 exit(failures == 0 ? 0 : 1)
