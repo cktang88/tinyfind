@@ -8,6 +8,7 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
 ![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
+![MIT License](https://img.shields.io/badge/license-MIT-blue)
 
 <img src="docs/images/hero.png" width="560" alt="TinyFind searching for tax">
 
@@ -25,9 +26,9 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 
 ## 🤔 Why not Spotlight?
 
-- 🙈 **It misses files.** Since macOS Tahoe, many people get [no results](https://discussions.apple.com/thread/256166507) or [broken search](https://discussions.apple.com/thread/256149405), even after rebuilding the index.
-- 🔥 **It eats your CPU.** Indexing can [peg `mds_stores` and `mdworker`](https://eclecticlight.co/2022/12/08/spotlight-problems-mds_stores-and-mdworker-in-trouble/) for hours.
-- 📡 **It phones home.** By default, what you type [goes to Apple](https://www.apple.com/legal/privacy/data/en/siri-suggestions-search/) for web suggestions.
+- 🙈 **It misses files.** People get [no results at all](https://forums.macrumors.com/threads/what-the-hell-is-up-with-spotlight.2469857/), even for an [exact file name](https://osxdaily.com/2025/11/03/spotlight-cant-find-local-files-on-mac-a-fix-workaround/). A [years-old bug](https://eclecticlight.co/2025/10/26/last-week-on-my-mac-why-spotlight-cant-find-some-files/) skips some text files.
+- 🔥 **It slows your Mac.** Indexing can let [`mds_stores` and `mdworker` take over](https://eclecticlight.co/2022/12/08/spotlight-problems-mds_stores-and-mdworker-in-trouble/).
+- 📡 **It phones home.** Your searches [get sent to Apple](https://www.apple.com/legal/privacy/data/en/siri-suggestions-search/) for web suggestions.
 - 🚫 **It ignores your settings.** Files can [still show up after you turn them off](https://developer.apple.com/forums/thread/845516).
 
 TinyFind keeps its own small index of file names. It never touches the network. You see just your files and apps.
@@ -75,3 +76,7 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 swift build -c release && .build/release/fscheck   # run checks
 .build/release/fsbench readme                      # measure speed and memory
 ```
+
+## 📄 License
+
+[MIT](LICENSE)
