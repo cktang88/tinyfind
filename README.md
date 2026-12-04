@@ -3,7 +3,7 @@
 Find any file in your home folder by name. Press ⌥Space, type, press ⏎.
 Words can also match folders on the path: `readme collatz` finds `collatz/README.md`.
 
-Small on purpose: Apple frameworks only, no network code, no third-party packages, about 650 lines.
+Small on purpose: Apple frameworks only, no network code, no third-party packages, about 700 lines.
 
     ./build.sh               # makes TinyFind.app
     open TinyFind.app      # then add it to Login Items to keep it running
