@@ -6,5 +6,8 @@ rm -rf TinyFind.app
 mkdir -p TinyFind.app/Contents/MacOS
 cp .build/release/TinyFind TinyFind.app/Contents/MacOS/
 cp Resources/Info.plist TinyFind.app/Contents/
-codesign --force --sign - TinyFind.app
+# A stable certificate keeps macOS's permission grants across rebuilds; ad hoc signing gets a new identity each build.
+identity="TinyFind Local Signing"
+security find-certificate -c "$identity" >/dev/null 2>&1 || identity=-
+codesign --force --sign "$identity" TinyFind.app
 echo "Built TinyFind.app"
