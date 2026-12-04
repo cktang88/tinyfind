@@ -6,6 +6,7 @@ import SwiftUI
 final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var top: CGFloat = 0  // the window grows and shrinks downward from here
+    private var isOpen = false  // not alphaValue, which reads mid-fade values
 
     init(model: SearchModel) {
         self.model = model
@@ -41,10 +42,11 @@ final class SearchPanel: NSPanel {
     }
 
     func toggle() {
-        isVisible && alphaValue > 0 ? hide() : show()
+        isOpen ? hide() : show()
     }
 
     func show() {
+        isOpen = true
         model.query = ""
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         top = screen.maxY - screen.height * 0.12
@@ -56,8 +58,10 @@ final class SearchPanel: NSPanel {
 
     /// Fades out quickly, then leaves the screen, unless it was shown again meanwhile.
     func hide() {
+        guard isOpen else { return }
+        isOpen = false
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; animator().alphaValue = 0 }) { [self] in
-            if alphaValue == 0 { orderOut(nil) }
+            if !isOpen { orderOut(nil) }
         }
     }
 
