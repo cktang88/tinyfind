@@ -58,8 +58,10 @@ extension FileIndex {
     public func refresh(_ paths: [String]) {
         let changed = Set(paths.compactMap { folders[$0] })
         guard !changed.isEmpty else { return }
+        var isChanged = [Bool](repeating: false, count: entries.count)  // an array, not the set: hashing every entry is slow
+        for folder in changed { isChanged[Int(folder)] = true }
         var children: [Int32: [Int32]] = [:]  // one pass over everything, however many folders changed
-        for i in entries.indices where !entries[i].isGone && changed.contains(entries[i].parent) {
+        for i in entries.indices where !entries[i].isGone && entries[i].parent >= 0 && isChanged[Int(entries[i].parent)] {
             children[entries[i].parent, default: []].append(Int32(i))
         }
         for folder in changed where !entries[Int(folder)].isGone {
@@ -88,11 +90,13 @@ extension FileIndex {
         }
     }
 
-    /// For when macOS lost track of changes: re-lists only the folders whose modified time moved.
+    /// For when macOS lost track of changes under these folders: re-lists only the folders below them whose modified time moved.
     /// Adding, removing or renaming anything in a folder changes the folder's own modified time,
     /// so one quick check per folder replaces listing everything again.
-    public func refreshChangedFolders() {
-        let all = folders.map { (path: $0.key, modified: entries[Int($0.value)].modified) }
+    public func refreshChangedFolders(under paths: [String]) {
+        let all = folders
+            .filter { path, _ in paths.contains { path == $0 || path.hasPrefix($0 + "/") } }
+            .map { (path: $0.key, modified: entries[Int($0.value)].modified) }
         let chunks = ProcessInfo.processInfo.activeProcessorCount * 4  // one stat per folder, so spread them over every core
         var changedPerChunk = [[String]](repeating: [], count: chunks)
         changedPerChunk.withUnsafeMutableBufferPointer { changedPerChunk in
@@ -102,13 +106,6 @@ extension FileIndex {
             }
         }
         refresh(Array(changedPerChunk.joined()))
-    }
-
-    /// Lists a folder and everything below it again from scratch. The root needs a rebuild instead.
-    public func rescan(_ path: String) {
-        guard let folder = folders[path], folder > 0 else { return }
-        markGone(entries.indices.filter { entries[$0].parent == folder && !entries[$0].isGone }.map(Int32.init))
-        crawl(folder, at: path, rules: rules(for: String(path[..<path.lastIndex(of: "/")!])))
     }
 
     /// The .gitignore rules for a folder's contents: its own plus every parent's up to the root.

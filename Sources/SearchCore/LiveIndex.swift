@@ -12,6 +12,9 @@ public final class LiveIndex {
     private var index: FileIndex
     private var watcher: FolderWatcher?
     private var pendingSearch: DispatchWorkItem?  // main thread only
+    private var catchUp: DispatchWorkItem?  // index queue only, like the two below
+    private var catchUpPaths: Set<String> = []
+    private var firstDropTime: Date?
 
     public init(root: String, savedFile: URL) {
         self.root = root
@@ -51,10 +54,27 @@ public final class LiveIndex {
 
     private func handle(_ changes: FolderWatcher.Changes) {
         index.apply(changes)
-        if changes.historyLost || changes.foldersToRescan.contains(root) {
-            index.refreshChangedFolders()  // macOS lost track of some changes: find them by folder modified times
+        let lost = changes.historyLost ? [root] : changes.foldersToRescan
+        guard !lost.isEmpty else { return }
+        catchUpPaths.formUnion(lost)
+        catchUpSoon()
+    }
+
+    /// macOS lost track of some changes: find them by folder modified times.
+    /// A busy disk drops events in bursts, so this waits until 2 s pass without a drop, but never more than a minute.
+    private func catchUpSoon() {
+        catchUp?.cancel()
+        let firstDrop = firstDropTime ?? Date()
+        firstDropTime = firstDrop
+        let wait = min(2, max(0, 60 - Date().timeIntervalSince(firstDrop)))
+        let work = DispatchWorkItem(qos: .utility, flags: .enforceQoS) { [self] in
+            index.refreshChangedFolders(under: Array(catchUpPaths))
+            catchUpPaths = []
+            firstDropTime = nil
             reportUpdate()
         }
+        catchUp = work
+        queue.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
     private func reportUpdate() {

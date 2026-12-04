@@ -36,7 +36,6 @@ public final class FileIndex {
     /// Brings the index up to date with a batch of file system events. Lost history is LiveIndex's to handle.
     public func apply(_ changes: FolderWatcher.Changes) {
         refresh(changes.folders)
-        changes.foldersToRescan.forEach(rescan)
         eventID = max(eventID, changes.lastEventID)
     }
 

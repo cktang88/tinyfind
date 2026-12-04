@@ -72,8 +72,9 @@ index.refresh([root + "/Documents"])
 check(names("report") == ["Report.pdf", "my-report-tool", "new report.txt"], "refresh adds new files and drops a deleted folder's contents")
 
 make("Documents/deep/er/report-deep.txt")
-index.rescan(root + "/Documents")
-check(names("report deep") == ["report-deep.txt"] && names("new report").count == 1, "rescan finds new files deep down and keeps the rest")
+try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: root + "/Documents")
+index.refreshChangedFolders(under: [root + "/Documents"])
+check(names("report deep") == ["report-deep.txt"] && names("new report").count == 1, "checking a folder's modified times finds new files deep down and keeps the rest")
 
 let savedFile = URL(fileURLWithPath: root + "/saved.bin")
 index.save(to: savedFile)
@@ -89,9 +90,9 @@ check(!reloaded.load(from: savedFile) && reloaded.search("report") == beforeBrok
 
 // "after reload.txt" was added without telling `index`, as when macOS drops its change events.
 try! FileManager.default.removeItem(atPath: root + "/Documents/new report.txt")
-try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: root + "/Documents")
+try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(10)], ofItemAtPath: root + "/Documents")  // later than the check above set
 check(index.search("after reload").isEmpty, "the index has not seen the missed change yet")
-index.refreshChangedFolders()
+index.refreshChangedFolders(under: [root])
 check(index.search("after reload").count == 1 && names("new report").isEmpty, "refreshChangedFolders finds files added and removed in folders whose modified time changed")
 
 exit(failures == 0 ? 0 : 1)
