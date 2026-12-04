@@ -3,22 +3,22 @@ import Carbon.HIToolbox
 import SwiftUI
 
 /// A floating panel that takes typing while the app you were in stays in front, like Spotlight.
-/// Built the way Maccy builds its panel: non-activating, brought up with orderFrontRegardless + makeKey,
-/// and closed at once when it loses focus. It never activates TinyFind; doing that sends your keys astray.
+/// Opens, hides and hands focus back the way Tinycast's palette does (PalettePanel and PaletteWindowController).
 final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var top: CGFloat = 0  // the window grows and shrinks downward from here
-    private var isOpen = false
+    private var previousApp: NSRunningApplication?  // gets focus back when Esc hides the panel
 
     init(model: SearchModel) {
         self.model = model
         // A see-through window the size of SearchView, which draws the rounded panel inside it.
-        super.init(contentRect: .zero, styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        super.init(contentRect: .zero, styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
         isFloatingPanel = true
-        level = .statusBar
-        collectionBehavior = [.auxiliary, .stationary, .moveToActiveSpace, .fullScreenAuxiliary]
-        hidesOnDeactivate = false
-        animationBehavior = .none
+        level = NSWindow.Level(rawValue: NSWindow.Level.modalPanel.rawValue + 1)  // above other apps' open panels, like Tinycast
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        isReleasedWhenClosed = false
+        animationBehavior = .none  // not Tinycast's .documentWindow: it delayed typing by up to 0.5 s in the self-test
         backgroundColor = .clear
         isOpaque = false
         if #available(macOS 26.0, *) {
@@ -31,6 +31,7 @@ final class SearchPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }  // so the search field can take typing
+    override var canBecomeMain: Bool { true }
 
     override func setFrame(_ frame: NSRect, display: Bool) {
         super.setFrame(frame.offsetBy(dx: 0, dy: top - frame.maxY), display: display)
@@ -39,42 +40,57 @@ final class SearchPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        hide()  // clicking anywhere else hides it
+        if isVisible { hide(restoreFocus: false) }  // clicking anywhere else hides it; that click picked the new focus
     }
 
     override func performClose(_ sender: Any?) {
-        hide()  // ⌘W; a window without a close button would only beep
+        hide(restoreFocus: true)  // ⌘W; a window without a close button would only beep
     }
 
+    /// Hides only a panel that has your typing; one that is up without it (focus was lost) gets it back instead.
     func toggle() {
-        isOpen ? hide() : show()
+        isVisible && isKeyWindow ? hide(restoreFocus: true) : show()
     }
 
     func show() {
-        isOpen = true
+        previousApp = Self.appInFront()
         model.query = ""
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         top = screen.maxY - screen.height * 0.12
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: top))
         alphaValue = 0
+        makeKeyAndOrderFront(nil)
         orderFrontRegardless()
-        makeKey()
+        // An app that was never activated can drop the first request for focus, so ask again.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, isVisible, !isKeyWindow else { return }
+            makeKeyAndOrderFront(nil)
+        }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 }
     }
 
-    func hide() {
-        isOpen = false
-        orderOut(nil)
+    /// Right after you open TinyFind it is in front itself, but the menu bar still belongs to the app you came from.
+    private static func appInFront() -> NSRunningApplication? {
+        let workspace = NSWorkspace.shared
+        guard workspace.frontmostApplication == NSRunningApplication.current else { return workspace.frontmostApplication }
+        return workspace.menuBarOwningApplication == NSRunningApplication.current ? nil : workspace.menuBarOwningApplication
     }
 
-    /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, Esc hides.
+    func hide(restoreFocus: Bool) {
+        orderOut(nil)
+        if restoreFocus { previousApp?.activate() }
+    }
+
+    /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, Esc hides. Other modifiers, and keys that
+    /// finish a word in an input method (Japanese, Chinese…), go to the search field as usual.
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard event.window === self else { return event }
-        switch Int(event.keyCode) {
-        case kVK_DownArrow: model.move(1)
-        case kVK_UpArrow: model.move(-1)
-        case kVK_Return: model.open(inFinder: event.modifierFlags.contains(.command)); hide()
-        case kVK_Escape: hide()
+        guard event.window === self, (firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch (Int(event.keyCode), modifiers) {
+        case (kVK_DownArrow, []): model.move(1)
+        case (kVK_UpArrow, []): model.move(-1)
+        case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command]); hide(restoreFocus: false)
+        case (kVK_Escape, []): hide(restoreFocus: true)
         default: return event
         }
         return nil

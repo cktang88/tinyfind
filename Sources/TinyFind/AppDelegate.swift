@@ -9,7 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = makeMainMenu()
         panel = SearchPanel(model: model)
         registerHotKey()
-        panel.show()
+        if CommandLine.arguments.contains("--self-test") {
+            SelfTest(panel: panel, model: model).run()
+        } else if isUserLaunch {
+            panel.show()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -21,14 +25,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Opened by you, not started as a login item, which should stay out of sight until the shortcut. As Tinycast checks it.
+    private var isUserLaunch: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              event.eventClass == kCoreEventClass, event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem
+    }
+
     /// ⌥Space shows or hides the panel from any app. A Carbon hot key needs no Accessibility permission.
     private func registerHotKey() {
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, delegate in
+        InstallEventHandler(GetEventDispatcherTarget(), { _, _, delegate in
             Unmanaged<AppDelegate>.fromOpaque(delegate!).takeUnretainedValue().panel.toggle()
             return noErr
         }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), nil)
         var hotKey: EventHotKeyRef?
-        RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: 0, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: 0, id: 1),
+                                         GetEventDispatcherTarget(), 0, &hotKey)
+        if status != noErr { NSLog("TinyFind: ⌥Space is taken by another app or another copy of TinyFind (OSStatus %d)", status) }
     }
 }

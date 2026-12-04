@@ -8,7 +8,8 @@ public final class FolderWatcher {
         public let folders: [String]  // something directly inside these changed
         public let foldersToRescan: [String]  // too much changed inside these to list it, so look through all of it
         public let lastEventID: FSEventStreamEventId
-        public let historyLost: Bool  // macOS lost track of changes, so nothing short of a full rebuild is safe
+        public let historyLost: Bool  // macOS lost track of changes, so every folder needs checking
+        public let historyDone: Bool  // everything that happened before the watch started has now been replayed
     }
 
     private var stream: FSEventStreamRef?
@@ -28,7 +29,8 @@ public final class FolderWatcher {
                 folders: folders,
                 foldersToRescan: (0..<count).filter { has($0, kFSEventStreamEventFlagMustScanSubDirs) }.map { folders[$0] },
                 lastEventID: (0..<count).map { ids[$0] }.max() ?? 0,
-                historyLost: (0..<count).contains { has($0, lost) }
+                historyLost: (0..<count).contains { has($0, lost) },
+                historyDone: (0..<count).contains { has($0, kFSEventStreamEventFlagHistoryDone) }
             ))
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)

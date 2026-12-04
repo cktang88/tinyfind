@@ -54,6 +54,9 @@ public final class LiveIndex {
 
     private func handle(_ changes: FolderWatcher.Changes) {
         index.apply(changes)
+        if changes.historyDone {
+            index.save(to: savedFile)  // so the next start replays only what happens from now on, even if TinyFind is killed
+        }
         let lost = changes.historyLost ? [root] : changes.foldersToRescan
         guard !lost.isEmpty else { return }
         catchUpPaths.formUnion(lost)

@@ -8,6 +8,7 @@ Small on purpose: Apple frameworks only, no network code, no third-party package
 
     ./build.sh               # makes TinyFind.app
     open TinyFind.app      # then add it to Login Items to keep it running
+    TinyFind.app/Contents/MacOS/TinyFind --self-test   # opens, types in and hides the real panel 20 times, with timings
 
 build.sh signs with a code-signing certificate named "TinyFind Local Signing" from your keychain if there is one (self-signed is fine), so macOS keeps folder permissions across rebuilds. Without it, each build asks again.
 
