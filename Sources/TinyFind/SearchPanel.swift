@@ -33,11 +33,15 @@ final class SearchPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        orderOut(nil)  // clicking anywhere else hides it
+        hide()  // clicking anywhere else hides it
+    }
+
+    override func performClose(_ sender: Any?) {
+        hide()  // ⌘W; a window without a close button would only beep
     }
 
     func toggle() {
-        isVisible ? orderOut(nil) : show()
+        isVisible && alphaValue > 0 ? hide() : show()
     }
 
     func show() {
@@ -45,7 +49,16 @@ final class SearchPanel: NSPanel {
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         top = screen.maxY - screen.height * 0.12
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: top))
+        alphaValue = 0
         makeKeyAndOrderFront(nil)
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.12; animator().alphaValue = 1 }
+    }
+
+    /// Fades out quickly, then leaves the screen, unless it was shown again meanwhile.
+    func hide() {
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; animator().alphaValue = 0 }) { [self] in
+            if alphaValue == 0 { orderOut(nil) }
+        }
     }
 
     /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, Esc hides.
@@ -54,8 +67,8 @@ final class SearchPanel: NSPanel {
         switch Int(event.keyCode) {
         case kVK_DownArrow: model.move(1)
         case kVK_UpArrow: model.move(-1)
-        case kVK_Return: model.open(inFinder: event.modifierFlags.contains(.command)); orderOut(nil)
-        case kVK_Escape: orderOut(nil)
+        case kVK_Return: model.open(inFinder: event.modifierFlags.contains(.command)); hide()
+        case kVK_Escape: hide()
         default: return event
         }
         return nil
