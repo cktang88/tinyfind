@@ -58,8 +58,8 @@ private func fuzzyCost(_ word: [UInt8], in key: [UInt8], from start: Int) -> Int
 
 let typoCost = 300
 
-/// The fewest typos (a letter wrong, missing or extra) that put the word somewhere in the name,
-/// or nil if that takes more than the word allows. Swapped letters count as two typos.
+/// The fewest typos (a letter wrong, missing or extra, or two neighbors swapped) that put the word
+/// somewhere in the name, or nil if that takes more than the word allows.
 /// Bitap, as in agrep (Wu and Manber, 1992): after each letter of the name, bit i of `exact`, `one` and `two`
 /// says the word's first i+1 letters end right here with 0, at most 1, or at most 2 typos.
 func typos(_ word: TypedWord, in key: [UInt8]) -> Int? {
@@ -68,13 +68,22 @@ func typos(_ word: TypedWord, in key: [UInt8]) -> Int? {
     var exact: UInt64 = 0
     var one: UInt64 = 1  // a typo can be a missing first letter
     var two: UInt64 = 3
+    var exactBefore = exact  // `exact` and `one` one letter earlier, and that letter's spots, for swaps
+    var oneBefore = one
+    var hereBefore: UInt64 = 0
     var fewest = Int.max
     for byte in key {
         let here = word.spots[Int(byte)]
-        // Next letter matches, or a typo: an extra letter (stay), a wrong letter (step), a missing letter (skip).
+        // Next letter matches, or a typo: an extra letter (stay), a wrong letter (step), a missing letter (skip),
+        // or this letter and the one before are the word's next two, swapped.
         let newExact = (exact << 1 | 1) & here
         let newOne = (one << 1 | 1) & here | exact | (exact | newExact) << 1 | 1
+            | swapped(exactBefore, here, hereBefore)
         let newTwo = (two << 1 | 1) & here | one | (one | newOne) << 1 | 1
+            | swapped(oneBefore, here, hereBefore)
+        exactBefore = exact
+        oneBefore = one
+        hereBefore = here
         exact = newExact
         one = newOne
         two = newTwo
@@ -82,6 +91,12 @@ func typos(_ word: TypedWord, in key: [UInt8]) -> Int? {
         if two & whole != 0 { fewest = 2 }
     }
     return fewest <= word.maxTypos ? fewest : nil
+}
+
+/// Bits for "the word's letters i and i+1 sit here swapped": letter i matches this letter,
+/// letter i+1 matched the one before, and the letters before i ended two letters back.
+private func swapped(_ twoBack: UInt64, _ here: UInt64, _ before: UInt64) -> UInt64 {
+    ((twoBack << 1 | 1) & here) << 1 & before
 }
 
 func isLetter(_ byte: UInt8) -> Bool {

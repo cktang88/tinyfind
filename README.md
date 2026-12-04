@@ -2,7 +2,7 @@
 
 Find any file in your home folder by name. Press ⌥Space, type, press ⏎.
 Words can also match folders on the path: `readme collatz` finds `collatz/README.md`.
-Words also match loosely, ranked below plain matches: letters in order with jumps like fzf (`rdme` finds `README.md`), or with a typo (`tsiga` finds `taiga`; 1 typo from 4 letters, 2 from 8).
+Words also match loosely, ranked below plain matches: letters in order with jumps like fzf (`rdme` finds `README.md`), or with typos (`tsiga` and `tiaga` find `taiga`; 1 typo from 4 letters, 2 from 8; swapped neighbors count as one).
 
 Small on purpose: Apple frameworks only, no network code, no third-party packages, about 700 lines.
 
