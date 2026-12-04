@@ -5,15 +5,19 @@ import SwiftUI
 /// A floating window that takes typing without pulling you out of the app you were in.
 final class SearchPanel: NSPanel {
     private let model: SearchModel
+    private var top: CGFloat = 0  // the window grows and shrinks downward from here
 
     init(model: SearchModel) {
         self.model = model
-        // A see-through window sized for the most results; SearchView draws the card at its top.
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 744, height: 640),
-                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        // A see-through window the size of SearchView, which draws the rounded panel inside it.
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         backgroundColor = .clear
         isOpaque = false
-        hasShadow = false  // SearchView draws the card's shadow
+        if #available(macOS 26.0, *) {
+            hasShadow = false  // Liquid Glass draws its own
+        } else {
+            hasShadow = true
+        }
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         contentView = NSHostingView(rootView: SearchView(model: model))
@@ -21,6 +25,11 @@ final class SearchPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    override func setFrame(_ frame: NSRect, display: Bool) {
+        super.setFrame(frame.offsetBy(dx: 0, dy: top - frame.maxY), display: display)
+        invalidateShadow()
+    }
 
     override func resignKey() {
         super.resignKey()
@@ -34,7 +43,8 @@ final class SearchPanel: NSPanel {
     func show() {
         model.query = ""
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        setFrameOrigin(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - frame.height - screen.height * 0.12))
+        top = screen.maxY - screen.height * 0.12
+        setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: top))
         makeKeyAndOrderFront(nil)
     }
 

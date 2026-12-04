@@ -9,6 +9,7 @@ final class SearchModel: ObservableObject {
     @Published private(set) var status = "Indexing…"
 
     private let index: LiveIndex
+    private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
     init(root: String) {
         let savedFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -31,11 +32,19 @@ final class SearchModel: ObservableObject {
             guard let self, text == self.query else { return }  // a newer search is on its way
             self.results = results
             self.selected = 0
+            self.stillMouse = NSEvent.mouseLocation
         }
     }
 
     func move(_ step: Int) {
         selected = max(0, min(selected + step, results.count - 1))
+        stillMouse = NSEvent.mouseLocation
+    }
+
+    /// Only a moving mouse picks a row, not rows that appear or scroll under a resting one.
+    func hover(_ row: Int) {
+        guard NSEvent.mouseLocation != stillMouse else { return }
+        selected = row
     }
 
     func open(inFinder: Bool) {

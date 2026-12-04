@@ -18,6 +18,7 @@ func make(_ path: String, _ text: String = "") {
 make("Documents/Report.pdf")
 make("Documents/old/report-draft.txt")
 make("Documents/Café menu.txt")
+make("Documents/ripe plan.txt")
 make("projects/my-report-tool/notes.md")
 make("projects/app/.gitignore", "secrets/\n*.log\n/out\n")
 make("projects/app/secrets/key.txt")
@@ -49,6 +50,10 @@ check(names("report old") == ["report-draft.txt"], "other words can match folder
 check(names("documents/old/report") == ["report-draft.txt"], "a typed path works like words")
 check(names("report documents").first == "Report.pdf", "a closer, shorter name still ranks first through folders")
 check(index.search("song").first?.hasSuffix("/b/song.mp3") == true, "a tie goes to the most recently modified")
+check(names("rprtpdf") == ["Report.pdf"], "fuzzy: letters in order with gaps match")
+check(names("menu cfe") == ["Café menu.txt"], "fuzzy works next to a plain word")
+check(names("rep").last == "ripe plan.txt", "fuzzy matches rank below every plain match")
+check(names("rp").isEmpty, "words under 3 letters are never fuzzy")
 check(names("zzz").isEmpty && names(" ").isEmpty, "no match and empty query return nothing")
 
 make("Documents/new report.txt")

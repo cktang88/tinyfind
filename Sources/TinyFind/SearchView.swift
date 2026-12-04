@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A frosted card: the search bar alone until you type, then it grows to fit the results.
+/// The search bar alone until you type, then it grows to fit the results. The window takes its size.
 struct SearchView: View {
     @ObservedObject var model: SearchModel
     @FocusState private var typing: Bool
@@ -28,11 +28,8 @@ struct SearchView: View {
             }
         }
         .frame(width: 680)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.primary.opacity(0.12)))
-        .shadow(color: .black.opacity(0.3), radius: 24, y: 12)
-        .padding(32)  // room for the shadow inside the see-through window
-        .frame(maxHeight: .infinity, alignment: .top)
+        .modifier(SystemBackground())
+        .padding(40)  // room for the system shadow, which the window edge would otherwise cut off
         .onAppear { typing = true }
     }
 
@@ -60,6 +57,7 @@ struct SearchView: View {
                     ForEach(Array(model.results.enumerated()), id: \.offset) { index, path in
                         ResultRow(path: path, words: words, isSelected: index == model.selected)
                             .id(index)
+                            .onContinuousHover { if case .active = $0 { model.hover(index) } }
                             .onTapGesture { model.selected = index; model.open(inFinder: false) }
                     }
                 }
@@ -81,6 +79,18 @@ struct SearchView: View {
         .foregroundStyle(.secondary)
         .padding(.horizontal, 16)
         .frame(height: 34)
+    }
+}
+
+/// Whatever this macOS draws for floating panels: Liquid Glass on macOS 26, the frosted material before it.
+private struct SystemBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+        }
     }
 }
 

@@ -4,6 +4,7 @@ import Foundation
 struct Entry {
     let name: String
     let key: [UInt8]  // lowercased name, what search compares against
+    let letters: UInt64  // which letters the key holds, see letterMask
     let parent: Int32
     let depth: Int
     let isFolder: Bool
@@ -41,7 +42,8 @@ public final class FileIndex {
 
     func add(_ item: Item, parent: Int32) -> Int32 {
         let depth = parent < 0 ? 0 : entries[Int(parent)].depth + 1
-        entries.append(Entry(name: item.name, key: searchKey(item.name), parent: parent, depth: depth, isFolder: item.isFolder, modified: item.modified))
+        let key = searchKey(item.name)
+        entries.append(Entry(name: item.name, key: key, letters: letterMask(key), parent: parent, depth: depth, isFolder: item.isFolder, modified: item.modified))
         return Int32(entries.count - 1)
     }
 
@@ -63,4 +65,10 @@ func searchKey(_ text: String) -> [UInt8] {
         return bytes.map { (65...90).contains($0) ? $0 + 32 : $0 }
     }
     return Array(text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).utf8)
+}
+
+/// One bit per byte value (mod 64). Text can only hold a word if it has every bit the word has,
+/// so one AND rules out most names before any letter-by-letter check.
+func letterMask(_ bytes: [UInt8]) -> UInt64 {
+    bytes.reduce(0) { $0 | (1 << UInt64($1 & 63)) }
 }
