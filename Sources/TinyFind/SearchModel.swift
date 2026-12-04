@@ -1,50 +1,36 @@
 import AppKit
 import SearchCore
 
-/// Connects the index, which lives on its own queue, to the window on the main thread.
+/// What the window shows. The index does the work on its own queue; this stays on the main thread.
 final class SearchModel: ObservableObject {
     @Published var query = "" { didSet { search() } }
     @Published private(set) var results: [String] = []
     @Published var selected = 0
-    @Published private(set) var status = "Indexing your home folder…"
+    @Published private(set) var status = "Indexing…"
 
-    private let index: FileIndex
-    private let queue = DispatchQueue(label: "index", qos: .userInitiated)
-    private var watcher: FolderWatcher?
-
-    private let savedIndex = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("TinyFind/index.bin")
+    private let index: LiveIndex
 
     init(root: String) {
-        index = FileIndex(root: root)
-        queue.async { [self] in
-            if !index.load(from: savedIndex) {
-                index.rebuild()
-                index.save(to: savedIndex)
-            }
-            // Replays every change since the index was saved, then keeps watching.
-            watcher = FolderWatcher(path: root, since: index.eventID, queue: queue) { [index] in index.apply($0) }
-            let count = index.count
-            DispatchQueue.main.async {
-                self.status = "\(count.formatted()) files"
-                self.search()
-            }
+        let savedFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("TinyFind/index.bin")
+        index = LiveIndex(root: root, savedFile: savedFile)
+        index.onUpdate = { [weak self] count in
+            self?.status = "\(count.formatted()) files"
+            self?.search()
         }
+        index.start()
     }
 
     func save() {
-        queue.sync { index.save(to: savedIndex) }
+        index.save()
     }
 
     func search() {
         let text = query
-        queue.async { [self] in
-            let results = index.search(text)
-            DispatchQueue.main.async {
-                guard text == self.query else { return }  // a newer search is on its way
-                self.results = results
-                self.selected = 0
-            }
+        index.search(text) { [weak self] results in
+            guard let self, text == self.query else { return }  // a newer search is on its way
+            self.results = results
+            self.selected = 0
         }
     }
 

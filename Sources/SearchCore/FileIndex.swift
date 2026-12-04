@@ -7,6 +7,7 @@ struct Entry {
     let parent: Int32
     let depth: Int
     let isFolder: Bool
+    var modified: UInt32
     var isGone = false
 }
 
@@ -27,23 +28,20 @@ public final class FileIndex {
         eventID = FSEventsGetCurrentEventId()
         entries = []
         folders = [:]
-        let top = add(name: root, isFolder: true, parent: -1)
+        let top = add(Item(name: root, isFolder: true, modified: 0), parent: -1)
         crawl(top, at: root, rules: [])
     }
 
-    /// Brings the index up to date with a batch of file system events.
+    /// Brings the index up to date with a batch of file system events. Lost history is LiveIndex's to handle.
     public func apply(_ changes: FolderWatcher.Changes) {
-        if changes.needsFullRescan {
-            rebuild()
-        } else {
-            refresh(changes.folders)
-        }
+        refresh(changes.folders)
+        changes.foldersToRescan.forEach(rescan)
         eventID = max(eventID, changes.lastEventID)
     }
 
-    func add(name: String, isFolder: Bool, parent: Int32) -> Int32 {
+    func add(_ item: Item, parent: Int32) -> Int32 {
         let depth = parent < 0 ? 0 : entries[Int(parent)].depth + 1
-        entries.append(Entry(name: name, key: searchKey(name), parent: parent, depth: depth, isFolder: isFolder))
+        entries.append(Entry(name: item.name, key: searchKey(item.name), parent: parent, depth: depth, isFolder: item.isFolder, modified: item.modified))
         return Int32(entries.count - 1)
     }
 

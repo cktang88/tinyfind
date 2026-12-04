@@ -30,6 +30,11 @@ make("linked-worktree/.git", "gitdir: elsewhere")
 make("linked-worktree/report.txt")
 defer { try? FileManager.default.removeItem(atPath: root) }
 
+// Two names that score the same: the more recently modified one must come first.
+make("Music/a/song.mp3")
+make("Music/b/song.mp3")
+try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: root + "/Music/a/song.mp3")
+
 let index = FileIndex(root: root)
 index.rebuild()
 let names = { (query: String) in index.search(query).map { URL(fileURLWithPath: $0).lastPathComponent } }
@@ -40,12 +45,20 @@ check(names("draft report") == ["report-draft.txt"], "every word must match, in 
 check(names("cafe") == ["Café menu.txt"], "accents do not matter")
 check(names("key").isEmpty && names("server").isEmpty, ".gitignore folder and glob lines are skipped")
 check(names("kept") == ["kept.txt"], "/out skips only the top-level out folder")
+check(names("report old") == ["report-draft.txt"], "other words can match folders above the file")
+check(names("documents/old/report") == ["report-draft.txt"], "a typed path works like words")
+check(names("report documents").first == "Report.pdf", "a closer, shorter name still ranks first through folders")
+check(index.search("song").first?.hasSuffix("/b/song.mp3") == true, "a tie goes to the most recently modified")
 check(names("zzz").isEmpty && names(" ").isEmpty, "no match and empty query return nothing")
 
 make("Documents/new report.txt")
 try! FileManager.default.removeItem(atPath: root + "/Documents/old")
 index.refresh([root + "/Documents"])
 check(names("report") == ["Report.pdf", "my-report-tool", "new report.txt"], "refresh adds new files and drops a deleted folder's contents")
+
+make("Documents/deep/er/report-deep.txt")
+index.rescan(root + "/Documents")
+check(names("report deep") == ["report-deep.txt"] && names("new report").count == 1, "rescan finds new files deep down and keeps the rest")
 
 let savedFile = URL(fileURLWithPath: root + "/saved.bin")
 index.save(to: savedFile)
@@ -55,7 +68,8 @@ make("Documents/after reload.txt")
 reloaded.refresh([root + "/Documents"])
 check(reloaded.search("after reload").count == 1, "a loaded index still picks up changes")
 check(!FileIndex(root: "/elsewhere").load(from: savedFile), "a saved index for another folder is refused")
-try! Data([1, 2, 3, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 0, 0, 0]).write(to: savedFile)
-check(!reloaded.load(from: savedFile) && reloaded.search("report").count == 3, "a broken file is refused and changes nothing")
+let beforeBrokenLoad = reloaded.search("report")
+try! Data([2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255, 255, 255, 255, 255, 0]).write(to: savedFile)
+check(!reloaded.load(from: savedFile) && reloaded.search("report") == beforeBrokenLoad, "a broken file is refused and changes nothing")
 
 exit(failures == 0 ? 0 : 1)

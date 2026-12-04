@@ -9,6 +9,12 @@ private let skippedExtensions: Set<String> = ["pyc", "o", "class", "cache"]
 /// Folders macOS shows as one file. The folder is listed, its insides are not.
 private let packageExtensions: Set<String> = ["app", "bundle", "framework", "photoslibrary", "musiclibrary"]
 
+struct Item {
+    let name: String
+    let isFolder: Bool
+    let modified: UInt32  // seconds since 1970
+}
+
 extension FileIndex {
     /// Adds everything inside a folder, and inside the folders below it.
     /// Every core takes folders from one shared pile and lists them at the same time; adding to the index takes turns.
@@ -34,10 +40,10 @@ extension FileIndex {
                 let items = onSameDisk ? list(path, rules: rules) : []
                 turn.lock()
                 if onSameDisk { folders[path] = folder }
-                for (name, isFolder) in items {
-                    let child = add(name: name, isFolder: isFolder, parent: folder)
-                    if isFolder && opens(name) {
-                        pile.append((child, path + "/" + name, rules))
+                for item in items {
+                    let child = add(item, parent: folder)
+                    if item.isFolder && opens(item.name) {
+                        pile.append((child, path + "/" + item.name, rules))
                     }
                 }
                 listing -= 1
@@ -63,20 +69,29 @@ extension FileIndex {
 
     private func refresh(_ folder: Int32, at path: String, children: [Int32]) {
         let rules = rules(for: path)
-        var onDisk = Dictionary(list(path, rules: rules), uniquingKeysWith: { first, _ in first })
-        for i in children where !entries[Int(i)].isGone {
-            if onDisk[entries[Int(i)].name] == entries[Int(i)].isFolder {
-                onDisk[entries[Int(i)].name] = nil
+        var onDisk = Dictionary(list(path, rules: rules).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        var gone: [Int32] = []
+        for i in children.map(Int.init) where !entries[i].isGone {
+            if let item = onDisk.removeValue(forKey: entries[i].name), item.isFolder == entries[i].isFolder {
+                entries[i].modified = item.modified
             } else {
-                markGone(i)
+                gone.append(Int32(i))
             }
         }
-        for (name, isFolder) in onDisk {
-            let child = add(name: name, isFolder: isFolder, parent: folder)
-            if isFolder && opens(name) {
-                crawl(child, at: path + "/" + name, rules: rules)
+        markGone(gone)
+        for item in onDisk.values {
+            let child = add(item, parent: folder)
+            if item.isFolder && opens(item.name) {
+                crawl(child, at: path + "/" + item.name, rules: rules)
             }
         }
+    }
+
+    /// Lists a folder and everything below it again from scratch. The root needs a rebuild instead.
+    public func rescan(_ path: String) {
+        guard let folder = folders[path], folder > 0 else { return }
+        markGone(entries.indices.filter { entries[$0].parent == folder && !entries[$0].isGone }.map(Int32.init))
+        crawl(folder, at: path, rules: rules(for: String(path[..<path.lastIndex(of: "/")!])))
     }
 
     /// The .gitignore rules for a folder's contents: its own plus every parent's up to the root.
@@ -85,15 +100,14 @@ extension FileIndex {
         return above + (GitIgnore(folder: path).map { [$0] } ?? [])
     }
 
-    private func markGone(_ index: Int32) {
-        entries[Int(index)].isGone = true
-        guard entries[Int(index)].isFolder else { return }
-        folders[path(of: index)] = nil
-        // A child always comes after its parent, so one pass forward reaches the whole subtree.
-        for i in Int(index)..<entries.count where !entries[i].isGone && entries[i].parent >= 0 && entries[Int(entries[i].parent)].isGone {
+    private func markGone(_ gone: [Int32]) {
+        guard let first = gone.min() else { return }
+        for i in gone { entries[Int(i)].isGone = true }
+        // A child always comes after its parent, so one pass forward reaches everything inside them.
+        for i in Int(first)..<entries.count where !entries[i].isGone && entries[i].parent >= 0 && entries[Int(entries[i].parent)].isGone {
             entries[i].isGone = true
-            if entries[i].isFolder { folders[path(of: Int32(i))] = nil }
         }
+        folders = folders.filter { !entries[Int($0.value)].isGone }
     }
 
     private func opens(_ name: String) -> Bool {
@@ -110,11 +124,11 @@ extension FileIndex {
         return lstat(path, &info) == 0 ? info.st_dev : 0
     }
 
-    /// Names and types in one folder. readdir gives both without a stat call per file.
-    private func list(_ path: String, rules: [GitIgnore]) -> [(String, Bool)] {
+    /// Names, types and modified times in one folder. fstatat reads relative to the open folder, so no path is built.
+    private func list(_ path: String, rules: [GitIgnore]) -> [Item] {
         guard let dir = opendir(path) else { return [] }
         defer { closedir(dir) }
-        var items: [(String, Bool)] = []
+        var items: [Item] = []
         while let item = readdir(dir) {
             let name = withUnsafeBytes(of: &item.pointee.d_name) {
                 String(decoding: $0.prefix(Int(item.pointee.d_namlen)), as: UTF8.self)
@@ -123,7 +137,9 @@ extension FileIndex {
             if name == ".git" && !isFolder { return [] }  // a git worktree: a copy of a repo
             if name.hasPrefix(".") || skippedNames.contains(name) || skippedExtensions.contains(fileExtension(name)) { continue }
             if rules.contains(where: { $0.ignores(name, in: path, isFolder: isFolder) }) { continue }
-            items.append((name, isFolder))
+            var info = stat()
+            let modified = fstatat(dirfd(dir), name, &info, AT_SYMLINK_NOFOLLOW) == 0 ? UInt32(clamping: info.st_mtimespec.tv_sec) : 0
+            items.append(Item(name: name, isFolder: isFolder, modified: modified))
         }
         return items
     }

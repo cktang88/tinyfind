@@ -8,16 +8,14 @@ final class SearchPanel: NSPanel {
 
     init(model: SearchModel) {
         self.model = model
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
-                   styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        isMovableByWindowBackground = true
+        // A see-through window sized for the most results; SearchView draws the card at its top.
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 744, height: 640),
+                   styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = false  // SearchView draws the card's shadow
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            standardWindowButton(button)?.isHidden = true
-        }
         contentView = NSHostingView(rootView: SearchView(model: model))
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handle(event) ?? event }
     }
@@ -35,7 +33,8 @@ final class SearchPanel: NSPanel {
 
     func show() {
         model.query = ""
-        center()
+        let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
+        setFrameOrigin(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - frame.height - screen.height * 0.12))
         makeKeyAndOrderFront(nil)
     }
 

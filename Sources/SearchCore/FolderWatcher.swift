@@ -5,9 +5,10 @@ import Foundation
 /// macOS keeps this history across restarts, so starting from a saved event id replays what was missed.
 public final class FolderWatcher {
     public struct Changes {
-        public let folders: [String]
+        public let folders: [String]  // something directly inside these changed
+        public let foldersToRescan: [String]  // too much changed inside these to list it, so look through all of it
         public let lastEventID: FSEventStreamEventId
-        public let needsFullRescan: Bool  // macOS lost track of some changes
+        public let historyLost: Bool  // macOS lost track of changes, so nothing short of a full rebuild is safe
     }
 
     private var stream: FSEventStreamRef?
@@ -19,11 +20,15 @@ public final class FolderWatcher {
         let callback: FSEventStreamCallback = { _, info, count, paths, flags, ids in
             let watcher = Unmanaged<FolderWatcher>.fromOpaque(info!).takeUnretainedValue()
             let paths = unsafeBitCast(paths, to: NSArray.self) as! [String]
-            let lost = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged | kFSEventStreamEventFlagEventIdsWrapped)
+            let folders = paths.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+            let has = { (i: Int, flag: Int) in flags[i] & FSEventStreamEventFlags(flag) != 0 }
+            let lost = kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped
+                | kFSEventStreamEventFlagEventIdsWrapped | kFSEventStreamEventFlagRootChanged
             watcher.onChange(Changes(
-                folders: paths.map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 },
+                folders: folders,
+                foldersToRescan: (0..<count).filter { has($0, kFSEventStreamEventFlagMustScanSubDirs) }.map { folders[$0] },
                 lastEventID: (0..<count).map { ids[$0] }.max() ?? 0,
-                needsFullRescan: (0..<count).contains { flags[$0] & lost != 0 }
+                historyLost: (0..<count).contains { has($0, lost) }
             ))
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)

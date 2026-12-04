@@ -1,8 +1,9 @@
 # TinyFind
 
 Find any file in your home folder by name. Press ⌥Space, type, press ⏎.
+Words can also match folders on the path: `readme collatz` finds `collatz/README.md`.
 
-Small on purpose: Apple frameworks only, no network code, no third-party packages, about 400 lines.
+Small on purpose: Apple frameworks only, no network code, no third-party packages, about 650 lines.
 
     ./build.sh               # makes TinyFind.app
     open TinyFind.app      # then add it to Login Items to keep it running
@@ -10,7 +11,8 @@ Small on purpose: Apple frameworks only, no network code, no third-party package
 - ⏎ open · ⌘⏎ show in Finder · ↑↓ move · Esc hide
 - Skips hidden files, git worktrees, anything in a `.gitignore`, and dependency, cache and build folders (see `Crawl.swift`).
 - Builds its index once (about 4 s on all cores) and saves it. Later starts load it in about 0.3 s, then catch up on anything that changed while it was closed from macOS's file event history.
-- Searches take 3–10 ms over 650k files on an M-series Mac.
+- Searches take 3–30 ms over 650k files on an M-series Mac. Ties go to the most recently modified file.
+- If macOS drops file events (a very busy disk), it rebuilds in the background at low priority, at most every 10 minutes.
 
 Checks and speed:
 
