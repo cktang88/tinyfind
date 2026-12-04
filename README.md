@@ -1,21 +1,36 @@
-# TinyFind
+<div align="center">
 
-Find any file or app on your Mac by name. Press ⌥Space, type, hit Return.
+# 🔎 TinyFind
+
+**Find any file or app on your Mac by name.**<br>
+Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
+
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000?logo=apple&logoColor=white)
+![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
+![No dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
 <img src="docs/images/hero.png" width="560" alt="TinyFind searching for tax">
 
-- Fast: searches 650k files in under 20 ms.
-- Typos are fine: `resmue` finds `Resume.pdf`, `rdme` finds `README.md`.
-- Folder names count: `japan tokyo` finds `Japan Trip/Tokyo skyline.jpg`.
-- Apps show up first.
-- Skips hidden files, `node_modules`, build folders and anything in a `.gitignore`.
-- About 55 MB of memory. No network code, no dependencies.
+</div>
 
-Spotlight also searches inside files and the web. TinyFind only looks at names, so the results are just your files and apps.
+## ✨ Features
 
-<img src="docs/images/apps.png" width="400" alt="Apps first"> <img src="docs/images/typo.png" width="400" alt="Typo still finds the file">
+- ⚡ **Fast.** Searches 650k files in under 20 ms.
+- ✍️ **Typo-proof.** `resmue` finds `Resume.pdf`.
+- 📁 **Folder-aware.** `japan tokyo` finds `Japan Trip/Tokyo skyline.jpg`.
+- 🚀 **Apps first.** Launch apps from the same box.
+- 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
+- 🪶 **Light.** About 55 MB of memory.
+- 🔒 **Private.** No network code. No dependencies.
 
-## Install
+> **Why not Spotlight?** Spotlight also searches file contents and the web. TinyFind only matches names, so you see just your files and apps.
+
+<p align="center">
+  <img src="docs/images/apps.png" width="400" alt="Apps first">
+  <img src="docs/images/typo.png" width="400" alt="Typo still finds the file">
+</p>
+
+## 📦 Install
 
 Needs the Xcode 26 command line tools.
 
@@ -25,17 +40,25 @@ git clone https://github.com/cktang88/tinyfind.git && cd tinyfind
 mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 ```
 
-Allow access to Documents, Desktop and Downloads when macOS asks. Add it to Login Items to keep it running.
+- Allow access to Documents, Desktop and Downloads when macOS asks.
+- Add TinyFind to **Login Items** to keep it running.
 
-Tip: if your keychain has a code-signing certificate named "TinyFind Local Signing", `build.sh` uses it, so macOS doesn't ask for folder access again after every rebuild.
+> [!TIP]
+> If your keychain has a code-signing certificate named `TinyFind Local Signing`, `build.sh` uses it. Then macOS stops asking for folder access after each rebuild.
 
-## Keys
+## ⌨️ Shortcuts
 
-⌥Space open/close · ↑↓ pick · Return open · ⌘Return show in Finder · Esc close
+| Key | Action |
+| --- | --- |
+| <kbd>⌥</kbd> <kbd>Space</kbd> | Open or close |
+| <kbd>↑</kbd> <kbd>↓</kbd> | Move selection |
+| <kbd>Return</kbd> | Open |
+| <kbd>⌘</kbd> <kbd>Return</kbd> | Show in Finder |
+| <kbd>Esc</kbd> | Close |
 
-## Development
+## 🛠️ Development
 
 ```sh
-swift build -c release && .build/release/fscheck   # checks
-.build/release/fsbench readme                      # speed and memory
+swift build -c release && .build/release/fscheck   # run checks
+.build/release/fsbench readme                      # measure speed and memory
 ```
