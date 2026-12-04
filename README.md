@@ -32,7 +32,13 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 
 ## 📦 Install
 
-Needs the Xcode 26 command line tools.
+```sh
+brew install cktang88/tap/tinyfind
+ln -sf $(brew --prefix)/opt/tinyfind/TinyFind.app /Applications/TinyFind.app
+open /Applications/TinyFind.app
+```
+
+Homebrew builds it on your Mac, so it needs up-to-date Xcode command line tools (26 or newer). Or build it yourself:
 
 ```sh
 git clone https://github.com/cktang88/tinyfind.git && cd tinyfind
