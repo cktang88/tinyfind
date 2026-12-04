@@ -21,7 +21,7 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - 📁 **Folder-aware.** `japan tokyo` finds `Japan Trip/Tokyo skyline.jpg`.
 - 🚀 **Apps first.** Launch apps from the same box.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
-- 🪶 **Light.** About 55 MB of memory.
+- 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
 - 🔒 **Private.** No network code. No dependencies.
 
 ## 🤔 Why not Spotlight?
