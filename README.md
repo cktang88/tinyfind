@@ -70,6 +70,8 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 | <kbd>⌘</kbd> <kbd>Return</kbd> | Show in Finder |
 | <kbd>Esc</kbd> | Close |
 
+To use <kbd>⌘</kbd> <kbd>Space</kbd> instead, turn off **Show Spotlight search** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight, then run `defaults write local.tinyfind CommandSpace -bool true` and reopen TinyFind.
+
 ## 🛠️ Development
 
 ```sh

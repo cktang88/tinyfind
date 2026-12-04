@@ -41,9 +41,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GetEventKind(event) == UInt32(kEventHotKeyPressed) ? panel.shortcutPressed() : panel.shortcutReleased()
             return noErr
         }, 2, &events, Unmanaged.passUnretained(self).toOpaque(), nil)
+        // ⌘Space instead, like Spotlight, after `defaults write local.tinyfind CommandSpace -bool true` and turning Spotlight's shortcut off.
+        let useCommand = UserDefaults.standard.bool(forKey: "CommandSpace")
         var hotKey: EventHotKeyRef?
-        let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: 0, id: 1),
+        let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(useCommand ? cmdKey : optionKey), EventHotKeyID(signature: 0, id: 1),
                                          GetEventDispatcherTarget(), 0, &hotKey)
-        if status != noErr { NSLog("TinyFind: ⌥Space is taken by another app or another copy of TinyFind (OSStatus %d)", status) }
+        if status != noErr { NSLog("TinyFind: %@Space is taken by another app or another copy of TinyFind (OSStatus %d)", useCommand ? "⌘" : "⌥", status) }
     }
 }
