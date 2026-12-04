@@ -19,8 +19,10 @@ extension FileIndex {
                 let range = (entries.count * chunk / chunks)..<(entries.count * (chunk + 1) / chunks)
                 let words = words(in: text).map(TypedWord.init)
                 let entries = self.entries
-                let found = range.compactMap { i in
-                    score(i, words, entries).map { Match(index: i, score: $0, modified: entries[i].modified) }
+                let found = self.text.withUnsafeBufferPointer { text in
+                    range.compactMap { i in
+                        score(i, words, entries, text).map { Match(index: i, score: $0, modified: entries[i].modified) }
+                    }
                 }
                 bestPerChunk[chunk] = Array(found.sorted(by: ranksHigher).prefix(limit))
             }
@@ -45,19 +47,20 @@ extension FileIndex {
     /// 3. loosely in the name: its letters in order with jumps, fzf-style ("rdme" finds README.md, words of 3+ letters),
     ///    or with typos ("tsiga" finds taiga, 1 typo for words of 4+ letters, 2 for 8+). Fewest jumps and typos first.
     /// At least one word must match the name. Each way down costs rank, so plain matches always come first.
-    private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry]) -> Int? {
+    private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry], _ text: Key) -> Int? {
         let entry = entries[index]
         guard !entry.isGone, entry.parent >= 0,
               words.contains(where: { $0.mightBeIn(entry.letters, typos: $0.maxTypos) }) else { return nil }
-        let nameCosts = words.map { nameCost($0, entry) }
+        let key = key(of: entry, in: text)
+        let nameCosts = words.map { nameCost($0, entry.letters, key) }
         guard nameCosts.contains(where: { $0 != nil }) else { return nil }  // checked before any slower folder walk
 
-        var score = -entry.key.count - 10 * entry.depth
+        var score = -key.count - 10 * Int(entry.depth)
         var anyInName = false
         for (w, nameCost) in nameCosts.enumerated() {
             if nameCost == 0 {
                 anyInName = true
-            } else if folderAbove(entry, holds: words[w].bytes, entries) {
+            } else if folderAbove(entry, holds: words[w].bytes, entries, text) {
                 score -= 1000
             } else if let nameCost {
                 score -= nameCost
@@ -70,35 +73,39 @@ extension FileIndex {
 
         let plain = words.indices.filter { nameCosts[$0] == 0 }
         guard let firstPlain = plain.first else { return score }
-        let positions = plain.map { find(words[$0].bytes, in: entry.key)! }  // where each plain word starts
+        let positions = plain.map { find(words[$0].bytes, in: key)! }  // where each plain word starts
         let word = words[firstPlain].bytes
         let first = positions[0]
-        if entry.key == word || entry.key.starts(with: word + [46]) { score += 3000 }  // "report" or "report.pdf"
-        if first == 0 { score += 2000 } else if !isLetter(entry.key[first - 1]) { score += 1000 }
+        if key.elementsEqual(word) || key.starts(with: word + [46]) { score += 3000 }  // "report" or "report.pdf"
+        if first == 0 { score += 2000 } else if !isLetter(key[first - 1]) { score += 1000 }
         if positions == positions.sorted() { score += 500 }
         return score
     }
 
     /// 0 if the word is in the name as typed, more the looser the match, nil if it is not in the name at all.
-    private func nameCost(_ word: TypedWord, _ entry: Entry) -> Int? {
-        let hasAllLetters = word.mightBeIn(entry.letters, typos: 0)
-        if hasAllLetters, find(word.bytes, in: entry.key) != nil { return 0 }
+    private func nameCost(_ word: TypedWord, _ letters: UInt64, _ key: Key) -> Int? {
+        let hasAllLetters = word.mightBeIn(letters, typos: 0)
+        if hasAllLetters, find(word.bytes, in: key) != nil { return 0 }
         var loosest: Int?
         if hasAllLetters, word.bytes.count >= 3 {
-            loosest = fuzzyCost(word.bytes, in: entry.key)
+            loosest = fuzzyCost(word.bytes, in: key)
         }
-        if word.mightBeIn(entry.letters, typos: word.maxTypos), let count = typos(word, in: entry.key) {
+        if word.mightBeIn(letters, typos: word.maxTypos), let count = typos(word, in: key) {
             loosest = min(loosest ?? .max, typoCost * count)
         }
         return loosest.map { 3000 + $0 }
     }
 
-    private func folderAbove(_ entry: Entry, holds word: [UInt8], _ entries: [Entry]) -> Bool {
+    private func folderAbove(_ entry: Entry, holds word: [UInt8], _ entries: [Entry], _ text: Key) -> Bool {
         var folder = entry.parent
         while folder > 0 {  // stops before entry 0, the root, whose name is the whole home path
-            if find(word, in: entries[Int(folder)].key) != nil { return true }
+            if find(word, in: key(of: entries[Int(folder)], in: text)) != nil { return true }
             folder = entries[Int(folder)].parent
         }
         return false
+    }
+
+    private func key(of entry: Entry, in text: Key) -> Key {
+        Key(rebasing: text[Int(entry.keyStart)..<Int(entry.keyStart) + Int(entry.keyLength)])
     }
 }

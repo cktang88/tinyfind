@@ -1,14 +1,19 @@
 import CoreServices
 import Foundation
 
+/// One file or folder. Its name and search key are bytes in FileIndex.text, not strings of their own:
+/// a separate string per name took about 300 bytes each, for 650,000 names.
+/// Largest fields first, so there is no padding between them: 32 bytes each.
 struct Entry {
-    let name: String
-    let key: [UInt8]  // lowercased name, what search compares against
     let letters: UInt64  // which letters the key holds, see letterMask
+    let nameStart: UInt32
+    let keyStart: UInt32  // the key is the lowercased name, what search compares against; often the name's own bytes
     let parent: Int32
-    let depth: Int
-    let isFolder: Bool
     var modified: UInt32
+    let nameLength: UInt16
+    let keyLength: UInt16
+    let depth: UInt16
+    let isFolder: Bool
     var isGone = false
 }
 
@@ -16,7 +21,8 @@ struct Entry {
 public final class FileIndex {
     public let root: String
     var entries: [Entry] = []
-    var folders: [String: Int32] = [:]  // indexed folders by path, for applying changes
+    var text: [UInt8] = []  // every name and search key, back to back
+    var folders: [Int: Int32] = [:]  // indexed folders by their path's hash, for applying changes; storing paths took 23 MB
     public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
 
     public init(root: String) {
@@ -28,6 +34,7 @@ public final class FileIndex {
     public func rebuild() {
         eventID = FSEventsGetCurrentEventId()
         entries = []
+        text = []
         folders = [:]
         let top = add(Item(name: root, isFolder: true, modified: 0), parent: -1)
         crawl(top, at: root, rules: [])
@@ -41,16 +48,33 @@ public final class FileIndex {
 
     func add(_ item: Item, parent: Int32) -> Int32 {
         let depth = parent < 0 ? 0 : entries[Int(parent)].depth + 1
+        let name = Array(item.name.utf8)
         let key = searchKey(item.name)
-        entries.append(Entry(name: item.name, key: key, letters: letterMask(key), parent: parent, depth: depth, isFolder: item.isFolder, modified: item.modified))
+        let nameStart = UInt32(text.count)
+        text += name
+        let keyStart = key == name ? nameStart : UInt32(text.count)
+        if key != name { text += key }
+        entries.append(Entry(letters: letterMask(key), nameStart: nameStart, keyStart: keyStart, parent: parent, modified: item.modified,
+                             nameLength: UInt16(name.count), keyLength: UInt16(key.count), depth: depth, isFolder: item.isFolder))
         return Int32(entries.count - 1)
+    }
+
+    /// The indexed folder at this path, checked against its real path in case two paths share a hash.
+    func folder(at path: String) -> Int32? {
+        guard let folder = folders[path.hashValue], self.path(of: folder) == path else { return nil }
+        return folder
+    }
+
+    func name(_ index: Int) -> String {
+        let entry = entries[index]
+        return String(decoding: text[Int(entry.nameStart)..<Int(entry.nameStart) + Int(entry.nameLength)], as: UTF8.self)
     }
 
     func path(of index: Int32) -> String {
         var parts: [String] = []
         var current = index
         while current >= 0 {
-            parts.append(entries[Int(current)].name)
+            parts.append(name(Int(current)))
             current = entries[Int(current)].parent
         }
         return parts.reversed().joined(separator: "/")

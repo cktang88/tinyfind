@@ -18,7 +18,7 @@ extension FileIndex {
             parents.append(entry.parent < 0 ? -1 : newIndex[Int(entry.parent)])
             modified.append(entry.modified)
             kinds.append(indexedFolders.contains(Int32(i)) ? 2 : entry.isFolder ? 1 : 0)
-            names += Array(entry.name.utf8) + [0]
+            names += text[Int(entry.nameStart)..<Int(entry.nameStart) + Int(entry.nameLength)] + [0]
         }
         var data = Data()
         withUnsafeBytes(of: format) { data.append(contentsOf: $0) }
@@ -55,11 +55,12 @@ extension FileIndex {
                 let modified = raw.loadUnaligned(fromByteOffset: modifiedStart + i * 4, as: UInt32.self)
                 let child = loaded.add(Item(name: name, isFolder: kind > 0, modified: modified), parent: parent)
                 if kind == 2 {
-                    loaded.folders[loaded.path(of: child)] = child
+                    loaded.folders[loaded.path(of: child).hashValue] = child
                 }
             }
-            guard loaded.entries[0].name == root else { return false }
+            guard loaded.name(0) == root else { return false }
             entries = loaded.entries
+            text = loaded.text
             folders = loaded.folders
             eventID = savedEventID
             return true

@@ -16,5 +16,12 @@
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
+    <!-- Give memory from big temporary arrays (loading, saving, crawling) back to macOS when freed. By default macOS keeps it
+         for reuse and counts it as the app's, which doubled TinyFind's memory use. -->
+    <key>LSEnvironment</key>
+    <dict>
+        <key>MallocLargeCache</key>
+        <string>0</string>
+    </dict>
 </dict>
 </plist>

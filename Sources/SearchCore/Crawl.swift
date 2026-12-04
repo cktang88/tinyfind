@@ -39,7 +39,7 @@ extension FileIndex {
                 let rules = inherited + (GitIgnore(folder: path).map { [$0] } ?? [])
                 let items = onSameDisk ? list(path, rules: rules) : []
                 turn.lock()
-                if onSameDisk { folders[path] = folder }
+                if onSameDisk { folders[path.hashValue] = folder }
                 for item in items {
                     let child = add(item, parent: folder)
                     if item.isFolder && opens(item.name) {
@@ -56,7 +56,7 @@ extension FileIndex {
     /// Re-lists folders that changed: adds new names and marks missing ones gone.
     /// Unknown paths are skipped: they are ignored, or new and found through their parent.
     public func refresh(_ paths: [String]) {
-        let changed = Set(paths.compactMap { folders[$0] })
+        let changed = Set(paths.compactMap { folder(at: $0) })
         guard !changed.isEmpty else { return }
         var isChanged = [Bool](repeating: false, count: entries.count)  // an array, not the set: hashing every entry is slow
         for folder in changed { isChanged[Int(folder)] = true }
@@ -75,7 +75,7 @@ extension FileIndex {
         var onDisk = Dictionary(list(path, rules: rules).map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         var gone: [Int32] = []
         for i in children.map(Int.init) where !entries[i].isGone {
-            if let item = onDisk.removeValue(forKey: entries[i].name), item.isFolder == entries[i].isFolder {
+            if let item = onDisk.removeValue(forKey: name(i)), item.isFolder == entries[i].isFolder {
                 entries[i].modified = item.modified
             } else {
                 gone.append(Int32(i))
@@ -94,9 +94,9 @@ extension FileIndex {
     /// Adding, removing or renaming anything in a folder changes the folder's own modified time,
     /// so one quick check per folder replaces listing everything again.
     public func refreshChangedFolders(under paths: [String]) {
-        let all = folders
-            .filter { path, _ in paths.contains { path == $0 || path.hasPrefix($0 + "/") } }
-            .map { (path: $0.key, modified: entries[Int($0.value)].modified) }
+        let all = folders.values
+            .map { (path: path(of: $0), modified: entries[Int($0)].modified) }
+            .filter { folder in paths.contains { folder.path == $0 || folder.path.hasPrefix($0 + "/") } }
         let chunks = ProcessInfo.processInfo.activeProcessorCount * 4  // one stat per folder, so spread them over every core
         var changedPerChunk = [[String]](repeating: [], count: chunks)
         changedPerChunk.withUnsafeMutableBufferPointer { changedPerChunk in

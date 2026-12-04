@@ -22,19 +22,20 @@ struct TypedWord {
     }
 }
 
+/// A name's search key: bytes inside FileIndex.text, read without copying them.
+typealias Key = UnsafeBufferPointer<UInt8>
+
 /// Where the word starts inside the name, if it is there as typed.
-func find(_ word: [UInt8], in key: [UInt8]) -> Int? {
-    key.withUnsafeBytes { k in
-        word.withUnsafeBytes { w in
-            memmem(k.baseAddress, k.count, w.baseAddress, w.count).map { k.baseAddress!.distance(to: $0) }
-        }
+func find(_ word: [UInt8], in key: Key) -> Int? {
+    word.withUnsafeBytes { w in
+        memmem(key.baseAddress, key.count, w.baseAddress, w.count).map { UnsafeRawPointer(key.baseAddress!).distance(to: $0) }
     }
 }
 
 /// What a loose match costs: each jump over other letters costs as much as a typo, and letters that start
 /// a word earn a little back, like fzf. Nil if the word's letters are not all in the name in order.
 /// Tries every place the first letter appears, so "rdme" in "random readme" uses "readme".
-func fuzzyCost(_ word: [UInt8], in key: [UInt8]) -> Int? {
+func fuzzyCost(_ word: [UInt8], in key: Key) -> Int? {
     var best: Int?
     for start in key.indices where key[start] == word[0] {
         guard let cost = fuzzyCost(word, in: key, from: start) else { break }  // a later start has fewer letters left
@@ -43,7 +44,7 @@ func fuzzyCost(_ word: [UInt8], in key: [UInt8]) -> Int? {
     return best
 }
 
-private func fuzzyCost(_ word: [UInt8], in key: [UInt8], from start: Int) -> Int? {
+private func fuzzyCost(_ word: [UInt8], in key: Key, from start: Int) -> Int? {
     var cost = 0
     var matched = 0
     var last = start - 1
@@ -62,7 +63,7 @@ let typoCost = 300
 /// somewhere in the name, or nil if that takes more than the word allows.
 /// Bitap, as in agrep (Wu and Manber, 1992): after each letter of the name, bit i of `exact`, `one` and `two`
 /// says the word's first i+1 letters end right here with 0, at most 1, or at most 2 typos.
-func typos(_ word: TypedWord, in key: [UInt8]) -> Int? {
+func typos(_ word: TypedWord, in key: Key) -> Int? {
     guard word.maxTypos > 0 else { return nil }
     let whole: UInt64 = 1 << UInt64(word.bytes.count - 1)
     var exact: UInt64 = 0
