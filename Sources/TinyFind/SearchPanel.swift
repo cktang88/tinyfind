@@ -42,7 +42,7 @@ final class SearchPanel: NSPanel {
     }
 
     func toggle() {
-        isOpen ? hide() : show()
+        isOpen && isVisible ? hide() : show()  // also opens if something else took it off screen
     }
 
     func show() {
@@ -61,7 +61,10 @@ final class SearchPanel: NSPanel {
         guard isOpen else { return }
         isOpen = false
         NSAnimationContext.runAnimationGroup({ $0.duration = 0.1; animator().alphaValue = 0 }) { [self] in
-            if !isOpen { orderOut(nil) }
+            if !isOpen {
+                orderOut(nil)
+                NSApp.deactivate()  // hand focus back to the app you came from, or the next ⌥Space fights it
+            }
         }
     }
 

@@ -43,7 +43,7 @@ final class SearchModel: ObservableObject {
 
     /// Only a moving mouse picks a row, not rows that appear or scroll under a resting one.
     func hover(_ row: Int) {
-        guard NSEvent.mouseLocation != stillMouse else { return }
+        guard NSEvent.mouseLocation != stillMouse, row != selected else { return }  // each change redraws the list
         selected = row
     }
 

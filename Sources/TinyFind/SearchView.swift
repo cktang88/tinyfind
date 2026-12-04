@@ -152,16 +152,25 @@ private struct KeyHint: View {
 }
 
 /// One icon per file type, so scrolling never waits on macOS. Apps keep their own icons.
+/// Each path's file-or-folder check is kept too: rows redraw often, and asking the disk each time lags.
 private var iconCache: [String: NSImage] = [:]
+private var isFolderCache: [String: Bool] = [:]
 
 private func icon(for url: URL) -> NSImage {
     let ext = url.pathExtension.lowercased()
-    if ext == "app" { return NSWorkspace.shared.icon(forFile: url.path) }
-    let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+    if ext == "app" { return iconCache[url.path] ?? cache(NSWorkspace.shared.icon(forFile: url.path), as: url.path) }
+    let isFolder = isFolderCache[url.path] ?? {
+        let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        isFolderCache[url.path] = isFolder
+        return isFolder
+    }()
     let key = isFolder ? "/folder" : ext
     if let cached = iconCache[key] { return cached }
     let type = isFolder ? UTType.folder : (UTType(filenameExtension: ext) ?? .data)
-    let image = NSWorkspace.shared.icon(for: type)
+    return cache(NSWorkspace.shared.icon(for: type), as: key)
+}
+
+private func cache(_ image: NSImage, as key: String) -> NSImage {
     iconCache[key] = image
     return image
 }
