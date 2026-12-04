@@ -1,0 +1,50 @@
+import Foundation
+import SearchCore
+
+// Builds a small folder tree in a temp folder and checks what search returns. Exits 1 on any failure.
+
+var failures = 0
+func check(_ ok: Bool, _ what: String) {
+    print(ok ? "ok   \(what)" : "FAIL \(what)")
+    if !ok { failures += 1 }
+}
+
+let root = FileManager.default.temporaryDirectory.appendingPathComponent("fscheck-\(UUID().uuidString)").path
+func make(_ path: String, _ text: String = "") {
+    let url = URL(fileURLWithPath: root + "/" + path)
+    try! FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try! text.write(to: url, atomically: true, encoding: .utf8)
+}
+make("Documents/Report.pdf")
+make("Documents/old/report-draft.txt")
+make("Documents/Café menu.txt")
+make("projects/my-report-tool/notes.md")
+make("projects/app/.gitignore", "secrets/\n*.log\n/out\n")
+make("projects/app/secrets/key.txt")
+make("projects/app/server.log")
+make("projects/app/out/report.txt")
+make("projects/app/src/out/kept.txt")
+make("projects/app/node_modules/report.js")
+make("projects/app/.hidden/report.txt")
+make("linked-worktree/.git", "gitdir: elsewhere")
+make("linked-worktree/report.txt")
+defer { try? FileManager.default.removeItem(atPath: root) }
+
+let index = FileIndex(root: root)
+index.rebuild()
+let names = { (query: String) in index.search(query).map { URL(fileURLWithPath: $0).lastPathComponent } }
+
+check(names("report").first == "Report.pdf", "exact name ranks first, ignoring case and extension")
+check(names("report") == ["Report.pdf", "report-draft.txt", "my-report-tool"], "only real matches, nothing ignored")
+check(names("draft report") == ["report-draft.txt"], "every word must match, in any order")
+check(names("cafe") == ["Café menu.txt"], "accents do not matter")
+check(names("key").isEmpty && names("server").isEmpty, ".gitignore folder and glob lines are skipped")
+check(names("kept") == ["kept.txt"], "/out skips only the top-level out folder")
+check(names("zzz").isEmpty && names(" ").isEmpty, "no match and empty query return nothing")
+
+make("Documents/new report.txt")
+try! FileManager.default.removeItem(atPath: root + "/Documents/old")
+index.refresh(root + "/Documents")
+check(names("report") == ["Report.pdf", "my-report-tool", "new report.txt"], "refresh adds new files and drops a deleted folder's contents")
+
+exit(failures == 0 ? 0 : 1)
