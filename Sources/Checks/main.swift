@@ -95,4 +95,24 @@ check(index.search("after reload").isEmpty, "the index has not seen the missed c
 index.refreshChangedFolders(under: [root])
 check(index.search("after reload").count == 1 && names("new report").isEmpty, "refreshChangedFolders finds files added and removed in folders whose modified time changed")
 
+// Other roots, like /Applications, are searched with the root as one index.
+let apps = root + "/Zebra"
+make("Zebra/Calculator.app/Contents/Info.plist")
+make("Zebra/Utilities/Terminal.app/Contents/Info.plist")
+let withApps = FileIndex(root: root + "/Documents", otherRoots: [apps])
+withApps.rebuild()
+let appNames = { (query: String) in withApps.search(query).map { URL(fileURLWithPath: $0).lastPathComponent } }
+check(appNames("calc") == ["Calculator.app"] && appNames("terminal") == ["Terminal.app"], "apps in another root are found, but not their insides")
+check(appNames("taiga") == ["taiga notes.txt"], "the root is still searched")
+make("Documents/calc.txt")
+withApps.refresh([root + "/Documents"])
+check(appNames("calc") == ["Calculator.app", "calc.txt"], "an app ranks above even a file named just what was typed")
+check(appNames("zebra calc").isEmpty, "another root's own path does not count as a folder above")
+make("Zebra/Notes.app/Contents/Info.plist")
+withApps.refresh([apps])
+check(appNames("notes app") == ["Notes.app"], "a new app shows up when its folder changes")
+withApps.save(to: savedFile)
+check(FileIndex(root: root + "/Documents", otherRoots: [apps]).load(from: savedFile), "a saved index with other roots loads back")
+check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved index with different roots is refused, so it is built again")
+
 exit(failures == 0 ? 0 : 1)

@@ -32,7 +32,7 @@ extension FileIndex {
         try? data.write(to: url, options: .atomic)
     }
 
-    /// Replaces the index with the saved one. Returns false, changing nothing, if there is no usable file for this root.
+    /// Replaces the index with the saved one. Returns false, changing nothing, if there is no usable file for these roots.
     public func load(from url: URL) -> Bool {
         guard let data = try? Data(contentsOf: url), data.count >= 24 else { return false }
         return data.withUnsafeBytes { raw in
@@ -49,7 +49,7 @@ extension FileIndex {
             let loaded = FileIndex(root: root)
             for i in 0..<count {
                 let parent = raw.loadUnaligned(fromByteOffset: 24 + i * 4, as: Int32.self)
-                guard (i == 0) == (parent == -1), parent >= -1, Int(parent) < i else { return false }
+                guard i > 0 || parent == -1, parent >= -1, Int(parent) < i else { return false }
                 let name = String(decoding: names[i], as: UTF8.self)
                 let kind = raw[kindsStart + i]
                 let modified = raw.loadUnaligned(fromByteOffset: modifiedStart + i * 4, as: UInt32.self)
@@ -58,7 +58,7 @@ extension FileIndex {
                     loaded.folders[loaded.path(of: child).hashValue] = child
                 }
             }
-            guard loaded.name(0) == root else { return false }
+            guard loaded.entries.indices.filter({ loaded.entries[$0].parent < 0 }).map(loaded.name) == roots else { return false }
             entries = loaded.entries
             text = loaded.text
             folders = loaded.folders

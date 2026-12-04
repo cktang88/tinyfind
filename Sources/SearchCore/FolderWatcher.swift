@@ -1,7 +1,7 @@
 import CoreServices
 import Foundation
 
-/// Tells you which folders under a path changed, using macOS file system events (FSEvents).
+/// Tells you which folders under some paths changed, using macOS file system events (FSEvents).
 /// macOS keeps this history across restarts, so starting from a saved event id replays what was missed.
 public final class FolderWatcher {
     public struct Changes {
@@ -15,7 +15,7 @@ public final class FolderWatcher {
     private var stream: FSEventStreamRef?
     private let onChange: (Changes) -> Void
 
-    public init(path: String, since eventID: FSEventStreamEventId, queue: DispatchQueue, onChange: @escaping (Changes) -> Void) {
+    public init(paths: [String], since eventID: FSEventStreamEventId, queue: DispatchQueue, onChange: @escaping (Changes) -> Void) {
         self.onChange = onChange
         var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
         let callback: FSEventStreamCallback = { _, info, count, paths, flags, ids in
@@ -34,7 +34,7 @@ public final class FolderWatcher {
             ))
         }
         let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagNoDefer)
-        stream = FSEventStreamCreate(nil, callback, &context, [path] as CFArray, eventID, 0.5, flags)
+        stream = FSEventStreamCreate(nil, callback, &context, paths as CFArray, eventID, 0.5, flags)
         FSEventStreamSetDispatchQueue(stream!, queue)
         FSEventStreamStart(stream!)
     }

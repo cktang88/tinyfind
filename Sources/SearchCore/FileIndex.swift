@@ -17,17 +17,22 @@ struct Entry {
     var isGone = false
 }
 
-/// Every file and folder name under one root folder, kept in memory.
+/// Every file and folder name under the root folder and the other roots, kept in memory.
+/// Each root is a top-level entry: its name is its whole path, and it has no parent.
 public final class FileIndex {
     public let root: String
+    public let otherRoots: [String]  // like /Applications
     var entries: [Entry] = []
     var text: [UInt8] = []  // every name and search key, back to back
     var folders: [Int: Int32] = [:]  // indexed folders by their path's hash, for applying changes; storing paths took 23 MB
     public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
 
-    public init(root: String) {
+    public init(root: String, otherRoots: [String] = []) {
         self.root = root
+        self.otherRoots = otherRoots
     }
+
+    var roots: [String] { [root] + otherRoots }
 
     public var count: Int { entries.count }
 
@@ -36,8 +41,9 @@ public final class FileIndex {
         entries = []
         text = []
         folders = [:]
-        let top = add(Item(name: root, isFolder: true, modified: 0), parent: -1)
-        crawl(top, at: root, rules: [])
+        for root in roots {
+            crawl(add(Item(name: root, isFolder: true, modified: 0), parent: -1), at: root, rules: [])
+        }
     }
 
     /// Brings the index up to date with a batch of file system events. Lost history is LiveIndex's to handle.

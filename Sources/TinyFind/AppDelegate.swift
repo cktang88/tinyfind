@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let model = SearchModel(root: NSHomeDirectory())
+    private let model = SearchModel(root: NSHomeDirectory(), otherRoots: ["/Applications", "/System/Applications"])
     private var panel: SearchPanel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {

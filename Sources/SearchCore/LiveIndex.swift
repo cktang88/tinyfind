@@ -5,7 +5,6 @@ import Foundation
 public final class LiveIndex {
     public var onUpdate: ((_ fileCount: Int) -> Void)?  // called on the main thread
 
-    private let root: String
     private let savedFile: URL
     private let queue = DispatchQueue(label: "index", qos: .userInitiated)
     private let events = DispatchQueue(label: "file events", qos: .utility)
@@ -16,10 +15,9 @@ public final class LiveIndex {
     private var catchUpPaths: Set<String> = []
     private var firstDropTime: Date?
 
-    public init(root: String, savedFile: URL) {
-        self.root = root
+    public init(root: String, otherRoots: [String], savedFile: URL) {
         self.savedFile = savedFile
-        index = FileIndex(root: root)
+        index = FileIndex(root: root, otherRoots: otherRoots)
     }
 
     public func start() {
@@ -30,7 +28,7 @@ public final class LiveIndex {
             }
             // Replays every change since the index was saved, then keeps watching.
             // Events land on their own queue, so a busy index never makes macOS drop them.
-            watcher = FolderWatcher(path: root, since: index.eventID, queue: events) { [weak self] changes in
+            watcher = FolderWatcher(paths: index.roots, since: index.eventID, queue: events) { [weak self] changes in
                 self?.queue.async { self?.handle(changes) }
             }
             reportUpdate()
@@ -57,7 +55,7 @@ public final class LiveIndex {
         if changes.historyDone {
             index.save(to: savedFile)  // so the next start replays only what happens from now on, even if TinyFind is killed
         }
-        let lost = changes.historyLost ? [root] : changes.foldersToRescan
+        let lost = changes.historyLost ? index.roots : changes.foldersToRescan
         guard !lost.isEmpty else { return }
         catchUpPaths.formUnion(lost)
         catchUpSoon()

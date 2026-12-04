@@ -11,10 +11,10 @@ final class SearchModel: ObservableObject {
     private let index: LiveIndex
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
-    init(root: String) {
+    init(root: String, otherRoots: [String]) {
         let savedFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("TinyFind/index.bin")
-        index = LiveIndex(root: root, savedFile: savedFile)
+        index = LiveIndex(root: root, otherRoots: otherRoots, savedFile: savedFile)
         index.onUpdate = { [weak self] count in
             self?.status = "\(count.formatted()) files"
             self?.search()

@@ -110,7 +110,7 @@ extension FileIndex {
 
     /// The .gitignore rules for a folder's contents: its own plus every parent's up to the root.
     private func rules(for path: String) -> [GitIgnore] {
-        let above = path == root ? [] : rules(for: String(path[..<path.lastIndex(of: "/")!]))
+        let above = roots.contains(path) ? [] : rules(for: String(path[..<path.lastIndex(of: "/")!]))
         return above + (GitIgnore(folder: path).map { [$0] } ?? [])
     }
 

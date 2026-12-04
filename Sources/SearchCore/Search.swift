@@ -47,6 +47,7 @@ extension FileIndex {
     /// 3. loosely in the name: its letters in order with jumps, fzf-style ("rdme" finds README.md, words of 3+ letters),
     ///    or with typos ("tsiga" finds taiga, 1 typo for words of 4+ letters, 2 for 8+). Fewest jumps and typos first.
     /// At least one word must match the name. Each way down costs rank, so plain matches always come first.
+    /// Among plain matches, apps come first.
     private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry], _ text: Key) -> Int? {
         let entry = entries[index]
         guard !entry.isGone, entry.parent >= 0,
@@ -77,6 +78,7 @@ extension FileIndex {
         let word = words[firstPlain].bytes
         let first = positions[0]
         if key.elementsEqual(word) || key.starts(with: word + [46]) { score += 3000 }  // "report" or "report.pdf"
+        if entry.isFolder && key.reversed().starts(with: ".app".utf8.reversed()) { score += 4000 }  // apps first, like Spotlight
         if first == 0 { score += 2000 } else if !isLetter(key[first - 1]) { score += 1000 }
         if positions == positions.sorted() { score += 500 }
         return score
@@ -98,7 +100,7 @@ extension FileIndex {
 
     private func folderAbove(_ entry: Entry, holds word: [UInt8], _ entries: [Entry], _ text: Key) -> Bool {
         var folder = entry.parent
-        while folder > 0 {  // stops before entry 0, the root, whose name is the whole home path
+        while entries[Int(folder)].parent >= 0 {  // stops before the root, whose name is a whole path like /Users/me
             if find(word, in: key(of: entries[Int(folder)], in: text)) != nil { return true }
             folder = entries[Int(folder)].parent
         }
