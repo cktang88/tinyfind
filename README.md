@@ -23,7 +23,14 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - 🪶 **Light.** About 55 MB of memory.
 - 🔒 **Private.** No network code. No dependencies.
 
-> **Why not Spotlight?** Spotlight also searches file contents and the web. TinyFind only matches names, so you see just your files and apps.
+## 🤔 Why not Spotlight?
+
+- 🙈 **It misses files.** Since macOS Tahoe, many people get [no results](https://discussions.apple.com/thread/256166507) or [broken search](https://discussions.apple.com/thread/256149405), even after rebuilding the index.
+- 🔥 **It eats your CPU.** Indexing can [peg `mds_stores` and `mdworker`](https://eclecticlight.co/2022/12/08/spotlight-problems-mds_stores-and-mdworker-in-trouble/) for hours.
+- 📡 **It phones home.** By default, what you type [goes to Apple](https://www.apple.com/legal/privacy/data/en/siri-suggestions-search/) for web suggestions.
+- 🚫 **It ignores your settings.** Files can [still show up after you turn them off](https://developer.apple.com/forums/thread/845516).
+
+TinyFind keeps its own small index of file names. It never touches the network. You see just your files and apps.
 
 <p align="center">
   <img src="docs/images/apps.png" width="400" alt="Apps first">
