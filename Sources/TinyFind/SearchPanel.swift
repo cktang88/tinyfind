@@ -8,6 +8,7 @@ final class SearchPanel: NSPanel {
     private let model: SearchModel
     private var top: CGFloat = 0  // the window grows and shrinks downward from here
     private var previousApp: NSRunningApplication?  // gets focus back when Esc hides the panel
+    private var hidOnPress = false
 
     init(model: SearchModel) {
         self.model = model
@@ -47,9 +48,22 @@ final class SearchPanel: NSPanel {
         hide(restoreFocus: true)  // ⌘W; a window without a close button would only beep
     }
 
-    /// Hides only a panel that has your typing; one that is up without it (focus was lost) gets it back instead.
+    /// The shortcut hides the panel when pressed and opens it when released. Opened on the press, the panel
+    /// loses focus a moment later to the app that was in front when the key went down, which gets the release.
+    func shortcutPressed() {
+        hidOnPress = isVisible && isKeyWindow
+        if hidOnPress { hide(restoreFocus: true) }
+    }
+
+    /// A panel that is up without your typing (focus was lost) gets it back.
+    func shortcutReleased() {
+        if !hidOnPress { show() }
+        hidOnPress = false
+    }
+
     func toggle() {
-        isVisible && isKeyWindow ? hide(restoreFocus: true) : show()
+        shortcutPressed()
+        shortcutReleased()
     }
 
     func show() {

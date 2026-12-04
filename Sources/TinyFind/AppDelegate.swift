@@ -34,11 +34,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ⌥Space shows or hides the panel from any app. A Carbon hot key needs no Accessibility permission.
     private func registerHotKey() {
-        var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetEventDispatcherTarget(), { _, _, delegate in
-            Unmanaged<AppDelegate>.fromOpaque(delegate!).takeUnretainedValue().panel.toggle()
+        var events = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+                      EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
+        InstallEventHandler(GetEventDispatcherTarget(), { _, event, delegate in
+            let panel = Unmanaged<AppDelegate>.fromOpaque(delegate!).takeUnretainedValue().panel!
+            GetEventKind(event) == UInt32(kEventHotKeyPressed) ? panel.shortcutPressed() : panel.shortcutReleased()
             return noErr
-        }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), nil)
+        }, 2, &events, Unmanaged.passUnretained(self).toOpaque(), nil)
         var hotKey: EventHotKeyRef?
         let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), EventHotKeyID(signature: 0, id: 1),
                                          GetEventDispatcherTarget(), 0, &hotKey)
