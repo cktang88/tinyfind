@@ -22,6 +22,7 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - 🚀 **Apps first.** Launch apps from the same box.
 - ☁️ **iCloud Drive too**, without downloading anything.
 - 👀 **Quick Look.** <kbd>⌘</kbd> <kbd>Y</kbd> previews the selected file.
+- 🖱️ **Drag and drop.** Drag a result into Finder to move it, or into any app.
 - 🧠 **Learns.** When two results tie, the one you open more goes first.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
 - 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
