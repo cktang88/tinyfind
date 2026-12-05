@@ -95,7 +95,7 @@ final class SearchPanel: NSPanel {
         if restoreFocus { previousApp?.activate() }
     }
 
-    /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, ⌘Y previews, Esc hides. Other modifiers, and keys that
+    /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, ⌘Y previews, Tab switches name and described search, Esc hides. Other modifiers, and keys that
     /// finish a word in an input method (Japanese, Chinese…), go to the search field as usual.
     private func handle(_ event: NSEvent) -> NSEvent? {
         guard event.window === self, (firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
@@ -105,6 +105,7 @@ final class SearchPanel: NSPanel {
         case (kVK_UpArrow, []): model.move(-1)
         case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command]); hide(restoreFocus: false)
         case (kVK_ANSI_Y, [.command]): togglePreview()
+        case (kVK_Tab, []) where model.mode.showsSwitch: model.toggleMode()
         case (kVK_Escape, []) where isPreviewing: QLPreviewPanel.shared().orderOut(nil)
         case (kVK_Escape, []): hide(restoreFocus: true)
         default: return event

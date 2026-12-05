@@ -8,10 +8,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = SearchModel(root: NSHomeDirectory(), otherRoots: ["/Applications", "/System/Applications"]
                                         + (FileManager.default.fileExists(atPath: iCloudDrive) ? [iCloudDrive] : []))
     private var panel: SearchPanel!
+    private let models = ModelSetup(folder: SearchModel.modelFolder)
+    private lazy var settingsWindow = makeSettingsWindow(models: models)
+    private var statusItem: NSStatusItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
         panel = SearchPanel(model: model)
+        models.onReady = { [model] in model.prepareSmartSearch() }
+        addStatusItem()
         registerHotKey()
         if CommandLine.arguments.contains("--self-test") {
             SelfTest(panel: panel, model: model).run()
@@ -27,6 +32,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         panel.show()
         return true
+    }
+
+    @objc func openPanel() {
+        panel.show()
+    }
+
+    @objc func openSettings() {
+        models.refresh()
+        NSApp.activate()
+        settingsWindow.center()
+        settingsWindow.makeKeyAndOrderFront(nil)
+    }
+
+    private func addStatusItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.button?.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "TinyFind")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Open TinyFind", action: #selector(openPanel), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit TinyFind", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        statusItem.menu = menu
     }
 
     /// Opened by you, not started as a login item, which should stay out of sight until the shortcut. As Tinycast checks it.

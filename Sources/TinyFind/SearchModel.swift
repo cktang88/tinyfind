@@ -10,15 +10,22 @@ final class SearchModel: ObservableObject {
     private(set) var pickedByMouse = false  // that row is under the mouse, so the list must not scroll to it
     @Published private(set) var status = "Indexing…"
     @Published private(set) var notice: String?  // for described searches, shown while results are not ready
+    @Published var describing = UserDefaults.standard.bool(forKey: "Describing") {
+        didSet {
+            UserDefaults.standard.set(describing, forKey: "Describing")
+            search()
+        }
+    }
+    static let supportFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TinyFind")
+    static let modelFolder = supportFolder.appendingPathComponent("models")
 
     private let index: LiveIndex
     var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
     init(root: String, otherRoots: [String]) {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TinyFind")
-        index = LiveIndex(root: root, otherRoots: otherRoots, savedFile: support.appendingPathComponent("index.bin"),
-                          modelFolder: support.appendingPathComponent("models"))
+        index = LiveIndex(root: root, otherRoots: otherRoots, savedFile: Self.supportFolder.appendingPathComponent("index.bin"),
+                          modelFolder: Self.modelFolder)
         index.onUpdate = { [weak self] count in
             self?.status = "\(count.formatted()) files"
             self?.search()
@@ -27,17 +34,27 @@ final class SearchModel: ObservableObject {
         if SmartSearchSetting.isOn { index.prepareSmartSearch() }
     }
 
+    var mode: SearchMode { SearchMode(smartSearchOn: SmartSearchSetting.isOn, describing: describing) }
+
+    func toggleMode() {
+        if mode.showsSwitch { describing.toggle() }
+    }
+
+    func prepareSmartSearch() {
+        index.prepareSmartSearch()
+    }
+
     func save() {
         index.save()
     }
 
     func search() {
         let text = query
-        if let description = SmartSearchSetting.description(in: text) {
+        if let description = mode.description(in: text), !description.isEmpty {
             notice = "Reading files…"
             index.smartSearch(description) { [weak self] results in
                 guard let self, text == self.query else { return }
-                self.notice = results == nil ? "Described search needs the blink-8M model: run scripts/get-models.sh" : nil
+                self.notice = results == nil ? "Described search needs its model: open Settings from the menu bar icon" : nil
                 self.show(results ?? [])
             }
             return

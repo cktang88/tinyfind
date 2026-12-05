@@ -26,7 +26,7 @@ Press <kbd>⌘</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - 🧠 **Learns.** Among similarly matching results, the ones you open often and recently rank higher.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
 - 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
-- 🔒 **Private.** No network code. No dependencies.
+- 🔒 **Private.** Never goes online, except to download the model when you turn on described search. No dependencies.
 
 ## 🤔 Why not Spotlight?
 
@@ -35,7 +35,7 @@ Press <kbd>⌘</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - 📡 **It phones home.** Your searches [get sent to Apple](https://www.apple.com/legal/privacy/data/en/siri-suggestions-search/) for web suggestions.
 - 🚫 **It ignores your settings.** Files can [still show up after you turn them off](https://developer.apple.com/forums/thread/845516).
 
-TinyFind keeps its own small index of file names. It never touches the network. You see just your files and apps.
+TinyFind keeps its own small index of file names. It never sends your searches anywhere. You see just your files and apps.
 
 <p align="center">
   <img src="docs/images/apps.png" width="400" alt="Apps first">
@@ -75,20 +75,17 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 | <kbd>Return</kbd> | Open |
 | <kbd>⌘</kbd> <kbd>Return</kbd> | Show in Finder |
 | <kbd>⌘</kbd> <kbd>Y</kbd> | Preview with Quick Look |
+| <kbd>Tab</kbd> | Switch between name and described search |
+| <kbd>⌘</kbd> <kbd>,</kbd> | Settings |
 | <kbd>Esc</kbd> | Close |
 
-To use <kbd>⌥</kbd> <kbd>Space</kbd> instead, run `defaults write local.tinyfind CommandSpace -bool false`, then quit and reopen TinyFind.
+TinyFind also has a menu bar icon with Open, Settings and Quit. To use <kbd>⌥</kbd> <kbd>Space</kbd> instead, turn off **Open with ⌘Space** in Settings, then quit and reopen TinyFind.
 
 ## 🔮 Described search (opt-in)
 
-Remember what a file says but not its name? Get the small blink-8M model (31 MB, from Hugging Face) and turn on described search:
+Remember what a file says but not its name? Turn on **Described search** in Settings. TinyFind downloads the small blink-8M model (31 MB, from Hugging Face, checked against a pinned SHA-256).
 
-```sh
-scripts/get-models.sh
-defaults write local.tinyfind SmartSearch -bool true
-```
-
-Then start a search with <kbd>?</kbd> and describe the file:
+Then press <kbd>Tab</kbd> or click the button at the end of the search bar to switch to describing, and describe the file. Or start a search with <kbd>?</kbd>:
 
 ```
 ?paper that mentions bitter lesson
@@ -102,7 +99,7 @@ For better ranking, also convert LiquidAI's LFM2.5-ColBERT-350M to Core ML (down
 uv run --with torch --with transformers --with coremltools --with safetensors scripts/convert-colbert.py
 ```
 
-TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
+TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only.
 
 ## 🛠️ Development
 
