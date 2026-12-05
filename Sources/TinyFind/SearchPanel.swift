@@ -30,6 +30,7 @@ final class SearchPanel: NSPanel {
         contentView = host
         setContentSize(SearchView.biggest)
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handle(event) ?? event }
+        model.dismiss = { [weak self] in self?.hide(restoreFocus: false) }
         // On the next turn of the main loop, since this fires before `selected` changes.
         selectionWatch = model.$selected.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reloadPreview() }
     }
@@ -49,11 +50,10 @@ final class SearchPanel: NSPanel {
     /// The shortcut hides the panel when pressed and opens it when released. Opened on the press, the panel
     /// loses focus a moment later to the app that was in front when the key went down, which gets the release.
     func shortcutPressed() {
-        hidOnPress = isVisible && isKeyWindow
+        hidOnPress = isVisible
         if hidOnPress { hide(restoreFocus: true) }
     }
 
-    /// A panel that is up without your typing (focus was lost) gets it back.
     func shortcutReleased() {
         if !hidOnPress { show() }
         hidOnPress = false
@@ -103,7 +103,7 @@ final class SearchPanel: NSPanel {
         switch (Int(event.keyCode), modifiers) {
         case (kVK_DownArrow, []): model.move(1)
         case (kVK_UpArrow, []): model.move(-1)
-        case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command]); hide(restoreFocus: false)
+        case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command])
         case (kVK_ANSI_Y, [.command]): togglePreview()
         case (kVK_Escape, []) where isPreviewing: QLPreviewPanel.shared().orderOut(nil)
         case (kVK_Escape, []): hide(restoreFocus: true)

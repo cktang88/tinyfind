@@ -12,6 +12,7 @@ final class SearchModel: ObservableObject {
     @Published private(set) var notice: String?  // for described searches, shown while results are not ready
 
     private let index: LiveIndex
+    var dismiss: () -> Void = {}  // hides the panel, which owns showing and hiding
     var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
@@ -82,6 +83,7 @@ final class SearchModel: ObservableObject {
         } else {
             NSWorkspace.shared.open(url)
         }
+        dismiss()  // a click too, not only Return: the app that opens it may already be in front, so focus never leaves
     }
 }
 
