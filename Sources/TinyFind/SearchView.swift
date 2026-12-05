@@ -1,4 +1,5 @@
 import AppKit
+import SearchCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -9,7 +10,14 @@ struct SearchView: View {
     @ObservedObject var model: SearchModel
     @FocusState private var typing: Bool
 
-    /// The typed words, for highlighting. A described search's "?" is not a word.
+    /// What to bold in results: for a described search, only the words it searches for, not "that" or "the".
+    private var highlightWords: [String] {
+        guard let description = SmartSearchSetting.description(in: model.query) else { return words }
+        let query = SmartQueryParser().parse(description)
+        return query.nameWords.flatMap { $0 } + query.contentWords
+    }
+
+    /// The typed words. A described search's "?" is not a word.
     private var words: [String] {
         let text = SmartSearchSetting.description(in: model.query) ?? model.query
         return text.split(whereSeparator: { $0 == " " || $0 == "/" }).map(String.init)
@@ -61,7 +69,7 @@ struct SearchView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.results.enumerated()), id: \.offset) { index, path in
-                        ResultRow(path: path, snippet: model.snippets[path], words: words, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
+                        ResultRow(path: path, snippet: model.snippets[path], words: highlightWords, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
                             .id(index)
                             .onContinuousHover { if case .active = $0 { model.hover(index) } }
                             .onTapGesture { model.selected = index; model.open(inFinder: false) }

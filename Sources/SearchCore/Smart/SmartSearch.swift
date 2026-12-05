@@ -59,6 +59,8 @@ public final class SmartSearch {
             let (aFile, aMatch) = a.element, (bFile, bMatch) = b.element
             // Files whose contents match come first. Unmatched ones stay, below, since a file's text may be unreadable.
             if (aMatch.score > 0) != (bMatch.score > 0) { return aMatch.score > 0 }
+            if aMatch.wordsFound != bMatch.wordsFound { return aMatch.wordsFound > bMatch.wordsFound }
+            // "Latest": among files holding as many of the words, the newest wins, not the one saying them most.
             if query.newestFirst && aFile.modified != bFile.modified { return aFile.modified > bFile.modified }
             if aMatch.score != bMatch.score { return aMatch.score > bMatch.score }
             return a.offset < b.offset  // the name step's order breaks ties

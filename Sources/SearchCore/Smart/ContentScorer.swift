@@ -4,15 +4,18 @@ import Foundation
 public struct ContentMatch: Equatable {
     /// Higher is better. Zero means none of the words were found. Only compare scores from the same call.
     public var score: Double
+    /// How many of the described words the text holds. "Latest" sorts by date only among files finding the most.
+    public var wordsFound: Int
     /// The line that best shows why the file matched, for showing under its name.
     public var snippet: String?
 
-    public init(score: Double, snippet: String?) {
+    public init(score: Double, wordsFound: Int, snippet: String?) {
         self.score = score
+        self.wordsFound = wordsFound
         self.snippet = snippet
     }
 
-    public static let none = ContentMatch(score: 0, snippet: nil)
+    public static let none = ContentMatch(score: 0, wordsFound: 0, snippet: nil)
 }
 
 /// Scores candidate files against the described contents. Files are scored together, so a scorer can weigh
@@ -56,7 +59,7 @@ public struct KeywordScorer: ContentScoring {
             // Each word found is worth a whole step, so coverage always beats repetition.
             // BM25 alone could rank a file saying "pharmacy" 40 times above one holding every described word.
             let coverage = Double(found.count)
-            return ContentMatch(score: coverage * 1000 + relevance, snippet: document.bestLine(for: Set(found)))
+            return ContentMatch(score: coverage * 1000 + relevance, wordsFound: found.count, snippet: document.bestLine(for: Set(found)))
         }
     }
 

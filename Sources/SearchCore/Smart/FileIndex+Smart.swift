@@ -9,10 +9,9 @@ extension FileIndex {
         if query.nameWords.isEmpty {
             return newestFiles(ofKinds: kinds, limit: limit)
         }
-        var found: [String] = []
-        for words in combinations(of: query.nameWords, max: 16) {
-            found += search(words.joined(separator: " "), limit: limit)
-        }
+        // Take turns between the searches, so 200 "resume" hits cannot crowd out every "cv".
+        let searches = combinations(of: query.nameWords, max: 16).map { search($0.joined(separator: " "), limit: limit) }
+        var found = takingTurns(searches)
         // Name search wants a word in the file's own name, so files kept in a folder named "Resumes" come in through the folder.
         let folders = found.compactMap { folder(at: $0) }
         if !folders.isEmpty {
@@ -43,6 +42,12 @@ extension FileIndex {
         let newest = matching.sorted { entries[$0].modified > entries[$1].modified }.prefix(limit)
         return newest.map { path(of: Int32($0)) }
     }
+}
+
+/// The first of each list, then the second of each, and so on: [[a, b], [c]] → [a, c, b].
+func takingTurns(_ lists: [[String]]) -> [String] {
+    let longest = lists.map(\.count).max() ?? 0
+    return (0..<longest).flatMap { i in lists.compactMap { i < $0.count ? $0[i] : nil } }
 }
 
 /// Every way to pick one word from each group, in order, stopping at `max`.
