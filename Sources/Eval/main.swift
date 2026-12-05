@@ -146,9 +146,11 @@ case "readtime":
     start = Date()
     _ = smart.search("warm up", among: files)
     print("cold: read and summarized \(files.count) files in \(seconds(since: start))")
-    start = Date()
-    _ = smart.search("paper that mentions bitter lesson", among: files)
-    print("warm search over \(files.count) files: \(seconds(since: start))")
+    for round in ["new description", "same description again"] {
+        start = Date()
+        _ = smart.search("paper that mentions bitter lesson", among: files)
+        print("\(round), over \(files.count) files: \(seconds(since: start))")
+    }
     var usage = rusage()
     getrusage(RUSAGE_SELF, &usage)
     print("peak memory \(usage.ru_maxrss / 1_000_000) MB")
