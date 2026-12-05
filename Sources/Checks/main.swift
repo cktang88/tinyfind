@@ -197,6 +197,17 @@ let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budg
 check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
 check(FirstPass.rankBySimilarity([1, 0], [inRepo, outside]) == [1], "files in git repos are left out of the similarity list")
 
+make("repos/real/.git/HEAD")
+make("repos/real/notes.txt")
+make("repos/plain/notes.txt")
+make("repos/worktree/notes.txt")
+let repoIndex = FileIndex(root: root + "/repos")
+repoIndex.rebuild()
+make("repos/worktree/.git", "gitdir: elsewhere")  // the crawl skips a folder holding a .git file, so it is added after
+let repoFlags = Dictionary(uniqueKeysWithValues: repoIndex.files(home: root + "/repos").map { ($0.path, $0.inRepo) })
+check(repoFlags == [root + "/repos/real/notes.txt": true, root + "/repos/plain/notes.txt": false, root + "/repos/worktree/notes.txt": true],
+      "files below a .git folder or a .git file (worktree, submodule) count as in a repo")
+
 make("code/main.py", "total = sum(budget)")
 make("code/photo.png", "budget")
 check(FileTextReader().text(at: root + "/code/main.py", maxCharacters: 100) == "total = sum(budget)", "code files are read as text")

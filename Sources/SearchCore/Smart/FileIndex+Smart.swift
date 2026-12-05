@@ -20,15 +20,13 @@ extension FileIndex {
         }
     }
 
-    /// The crawl skips .git folders, so each folder below home is checked on disk, on every core.
+    /// The crawl skips .git, so each folder below home is checked on disk, on every core. A worktree or submodule has a .git file.
     private func foldersInRepos(_ folders: [Int], paths: [String], home: String) -> [Bool] {
         var inRepo = [Bool](repeating: false, count: entries.count)
         inRepo.withUnsafeMutableBufferPointer { inRepo in
             DispatchQueue.concurrentPerform(iterations: folders.count) { j in
                 let path = paths[folders[j]]
-                var isFolder: ObjCBool = false
-                inRepo[folders[j]] = path.hasPrefix(home + "/")
-                    && FileManager.default.fileExists(atPath: path + "/.git", isDirectory: &isFolder) && isFolder.boolValue
+                inRepo[folders[j]] = path.hasPrefix(home + "/") && FileManager.default.fileExists(atPath: path + "/.git")
             }
         }
         for i in folders where entries[i].parent >= 0 && inRepo[Int(entries[i].parent)] {
