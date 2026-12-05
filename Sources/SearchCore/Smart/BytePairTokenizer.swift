@@ -8,6 +8,7 @@ struct BytePairTokenizer {
     private let addedTokens: [Unicode.Scalar: [(scalars: [Unicode.Scalar], id: Int)]]  // by first scalar, longest first
     private let mergeRanks: [String: Int]  // "left right" -> rank, lower merges first
     private let splitter: NSRegularExpression
+    private let ignoreMerges: Bool  // a piece already in the vocabulary is one token, merges or not
 
     init(tokenizerJSON: Data) throws {
         guard let root = try JSONSerialization.jsonObject(with: tokenizerJSON) as? [String: Any],
@@ -31,6 +32,7 @@ struct BytePairTokenizer {
         }
         mergeRanks = ranks
         splitter = try NSRegularExpression(pattern: pattern)
+        ignoreMerges = model["ignore_merges"] as? Bool ?? false
     }
 
     func id(of token: String) -> Int? {
@@ -58,7 +60,9 @@ struct BytePairTokenizer {
         var text = String.UnicodeScalarView()
         text.append(contentsOf: scalars)
         return pieces(of: String(text)).flatMap { piece in
-            merged(Array(piece.utf8).map { String(byteCharacters[Int($0)]) }).compactMap { vocab[$0] }
+            let symbols = Array(piece.utf8).map { String(byteCharacters[Int($0)]) }
+            if ignoreMerges, let id = vocab[symbols.joined()] { return [id] }
+            return merged(symbols).compactMap { vocab[$0] }
         }
     }
 

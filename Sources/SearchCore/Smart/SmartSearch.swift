@@ -6,6 +6,7 @@ import Foundation
 public final class SmartSearch {
     private let firstPass: FirstPass
     private let secondPass: SecondPass?  // nil without the converted LFM2.5-ColBERT model: the first pass's order stands
+    private let thirdPass: ThirdPass?  // nil without the converted d1-2B model: the second pass's order stands
     private let home: String
     private let reader = FileTextReader()
     private var summaries: [String: FileSummary] = [:]
@@ -15,6 +16,7 @@ public final class SmartSearch {
     public init(modelFolder: URL, home: String) throws {
         firstPass = FirstPass(embedding: try StaticEmbedding(folder: modelFolder.appendingPathComponent("blink-8M")))
         secondPass = (try? ColBERT(folder: modelFolder.appendingPathComponent("lfm2.5-colbert"))).map(SecondPass.init)
+        thirdPass = (try? D1(folder: modelFolder.appendingPathComponent("d1-2b"))).map(ThirdPass.init)
         self.home = home
     }
 
@@ -30,7 +32,9 @@ public final class SmartSearch {
             }
         }
         guard let order = try? secondPass.order(description, candidates) else { return top.map(\.path) }
-        return order.map { top[$0].path }
+        guard let thirdPass, !isCancelled(), let decided = try? thirdPass.order(description, candidates, after: order)
+        else { return order.map { top[$0].path } }
+        return decided.map { top[$0].path }
     }
 
     private func label(_ path: String) -> String {

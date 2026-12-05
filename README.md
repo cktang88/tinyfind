@@ -104,6 +104,14 @@ uv run --with torch --with transformers --with coremltools --with safetensors sc
 
 TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
 
+To pick the right file first more often, also convert LiquidAI's d1-2B decision model (downloads about 4 GB, writes 1.6 GB of 8-bit weights, needs macOS 15):
+
+```sh
+uv run --with torch --with torchvision --with transformers==5.23.0 --with coremltools==9.0 --with safetensors scripts/convert-d1.py
+```
+
+TinyFind then shows d1 the start of the best 5 files and orders them by its pick. On an M4 Pro this adds about 1 second to a search (up to 3 for long files), and TinyFind uses about 5 GB more memory once it has run.
+
 ## 🛠️ Development
 
 ```sh

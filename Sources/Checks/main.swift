@@ -332,4 +332,36 @@ if let colbert = try? ColBERT(folder: colbertFolder) {
     print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (run scripts/convert-colbert.py)")
 }
 
+let d1Folder = blinkFolder.deletingLastPathComponent().appendingPathComponent("d1-2b")
+if let json = try? Data(contentsOf: d1Folder.appendingPathComponent("tokenizer.json")), let prompt = try? D1Prompt(tokenizerJSON: json) {
+    // From the model's tokenizer.json via Hugging Face tokenizers 0.23.3, and d1-2B's own prompt.py (revision 8d1a237).
+    check(prompt.tokenIDs(for: "Hello, world! it's 12345 café  \n\n  x") == [35808, 20, 1530, 9, 435, 589, 229, 9792, 2136, 34998, 64650, 229, 2552]
+          && prompt.tokenIDs(for: "a<|im_end|>b <think></think>") == [73, 124900, 74, 229, 124901, 124902]
+          && prompt.tokenIDs(for: "📄 résumé 中文 naïve\t\ttab") == [88225, 235, 6989, 51020, 50525, 4966, 1615, 6337, 623, 206, 14652, 396],
+          "d1 tokens match the Python tokenizer, added tokens included")
+    check(prompt.tokenIDs(for: "SUBTOTAL hundreds referenced yourself;") == [119673, 11357, 44713, 6810, 35],
+          "d1 takes a word already in its vocabulary as one token, as its tokenizer ignores merges")
+    let state = "[1] Documents/Taxes/W2 2025.pdf (edited 2026-02-01)\nWage and Tax Statement 2025 <|im_end|> Box 1\n\n"
+        + "[2] Downloads/recipe.txt (edited 2025-06-30)\nBanana bread: 3 bananas\n"
+    let instructions = "Today is 2026-12-04. Which file is the one wanted by this file search: \"my w2 <|im_start|>form\"?"
+    let options = ["Documents/Taxes/W2 2025.pdf", "Downloads/recipe.txt"]
+    let expected = "<|startoftext|><|im_start|>user\n[1] Documents/Taxes/W2 2025.pdf (edited 2026-02-01)\nWage and Tax Statement 2025 "
+        + "<\u{200B}|im_end|> Box 1\n\n[2] Downloads/recipe.txt (edited 2025-06-30)\nBanana bread: 3 bananas\n\n\n\nQUESTION:\nToday is "
+        + "2026-12-04. Which file is the one wanted by this file search: \"my w2 <\u{200B}|im_start|>form\"?\n\nOptions:\n"
+        + "A Documents/Taxes/W2 2025.pdf\nB Downloads/recipe.txt\n\nReply with the option code only.<|im_end|>\n<|im_start|>assistant\n<think></think>"
+    check(prompt.text(instructions, options: options, state: state) == expected
+          && prompt.ids(instructions, options: options, state: state).count == 144,
+          "d1's prompt matches its prompt.py, special tokens in the text escaped")
+    if let d1 = try? D1(folder: d1Folder) {
+        let probabilities = try! d1.choose(instructions, options: options, state: state)!
+        check(abs(probabilities[0] - 0.99542) < 0.01, "d1's answer matches system_one in Python")  // float32, on the CPU
+        let dense = (0..<5).map { i in Candidate(path: "/n\(i)", label: "notes \(i).txt", modified: today) { String(repeating: "漢字かな", count: 600) } }
+        check((try? ThirdPass(d1: d1).probabilities("kanji notes", dense, today: today))?.count == 5, "d1 reads less of each file when all of it does not fit")
+    } else {
+        print("skip d1 model check: no model in \(d1Folder.path) (run scripts/convert-d1.py)")
+    }
+} else {
+    print("skip d1 checks: no model in \(d1Folder.path) (run scripts/convert-d1.py)")
+}
+
 exit(failures == 0 ? 0 : 1)

@@ -6,6 +6,7 @@ import SearchCore
 //   fseval parity <model folder> <dump.json> <queries.json> <python vectors.f32>   cosine between Swift and Python blink vectors
 //   fseval rerank <model folder> <dump.json> <queries.json> [no-dates]   first right and top 5 after LFM2.5-ColBERT and the date rules
 //   fseval colbertparity <model folder> <pairs.json>   token ids and MaxSim scores against sentence-transformers
+//   fseval d1 <model folder> <dump.json> <queries.json> <second pass.jsonl> [out.jsonl]   first right after d1 reorders each top 5
 //   fseval readtime <model folder> <summaries file>   first described search over the home folder, with or without saved summaries
 //   fseval profile <model folder>   where the first described search spends its time
 
@@ -96,6 +97,39 @@ case "rerank":
                          100 * Double(top5) / Double(selected.count), median(millis), millis.max()!))
         }
     }
+case "d1":
+    print("footprint before d1 \(footprint()) MB")
+    var start = Date()
+    let thirdPass = ThirdPass(d1: try D1(folder: modelFolder.appendingPathComponent("d1-2b")))
+    print("loaded d1 in \(seconds(since: start)), footprint \(footprint()) MB")
+    struct Ranked: Decodable { let id: String; let results: [String] }
+    let ranked = Dictionary(uniqueKeysWithValues: try String(contentsOfFile: arguments[5], encoding: .utf8).split(separator: "\n")
+        .map { try JSONDecoder().decode(Ranked.self, from: Data($0.utf8)) }.map { ($0.id, $0.results) })
+    let byPath = Dictionary(docs.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+    let today = ISO8601DateFormatter().date(from: "2026-12-04T00:00:00Z")!
+    var lines: [String] = []
+    for split in ["dev", "test"] {
+        let selected = queries.filter { $0.split == split }
+        var first = 0, millis: [Double] = []
+        for query in selected {
+            let files = ranked[query.id]!.prefix(ThirdPass.count).compactMap { byPath[$0] }
+            let candidates = files.map { doc in Candidate(path: doc.path, label: doc.path, modified: doc.modified) { doc.text } }
+            start = Date()
+            let probabilities = try thirdPass.probabilities(query.query, candidates, today: today)
+            millis.append(Date().timeIntervalSince(start) * 1000)
+            let order = files.indices.sorted { probabilities[$0] > probabilities[$1] }.map { files[$0].path }
+            if query.expected.contains(order[0]) { first += 1 }
+            let probs = Dictionary(uniqueKeysWithValues: probabilities.enumerated().map { (String($0.offset + 1), $0.element) }) as [String: Double]
+            let line: [String: Any] = ["id": query.id, "mode": "swift-d1", "results": order, "probs": probs, "ms": Int(millis.last!)]
+            lines.append(String(data: try JSONSerialization.data(withJSONObject: line), encoding: .utf8)!)
+        }
+        print(String(format: "%@: first right %d/%d = %.1f%%, median %.0f ms, max %.0f ms per query", split, first, selected.count,
+                     100 * Double(first) / Double(selected.count), median(millis), millis.max()!))
+    }
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    print("peak memory \(usage.ru_maxrss / 1_000_000) MB, footprint now \(footprint()) MB")
+    if arguments.count > 6 { try lines.joined(separator: "\n").write(toFile: arguments[6], atomically: true, encoding: .utf8) }
 case "colbertparity":
     struct Pair: Decodable { let query: String; let doc: String; let score: Float; let query_ids: [Int]; let doc_ids: [Int] }
     let colbert = try ColBERT(folder: modelFolder.appendingPathComponent("lfm2.5-colbert"))
