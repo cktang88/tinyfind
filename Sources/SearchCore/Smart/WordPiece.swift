@@ -110,6 +110,10 @@ struct WordPiece {
     }
 }
 
-enum ModelError: Error {
+enum ModelError: LocalizedError {
     case unexpected(String)
+
+    var errorDescription: String? {
+        switch self { case .unexpected(let message): message }
+    }
 }
