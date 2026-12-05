@@ -25,7 +25,7 @@ public final class FileIndex {
     var entries: [Entry] = []
     var text: [UInt8] = []  // every name and search key, back to back
     var folders: [Int: Int32] = [:]  // indexed folders by their path's hash, for applying changes; storing paths took 23 MB
-    var opens: [Int32: UInt16] = [:]  // how often you opened each entry from TinyFind; breaks ties in search
+    var opens: [Int32: UInt16] = [:]  // how often you opened each entry from TinyFind
     public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
 
     public init(root: String, otherRoots: [String] = []) {

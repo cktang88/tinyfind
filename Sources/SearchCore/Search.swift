@@ -2,9 +2,14 @@ import Foundation
 
 private struct Match {
     let index: Int
-    let score: Int
+    let score: Score
     let opens: UInt16
     let modified: UInt32
+}
+
+private struct Score {
+    var relevance = 0
+    var detail: Int
 }
 
 extension FileIndex {
@@ -36,10 +41,11 @@ extension FileIndex {
         text.split(whereSeparator: { $0 == " " || $0 == "/" }).map { searchKey(String($0)) }
     }
 
-    /// Higher score first, then the one you opened most, then the most recently modified, then index order so results never shuffle.
+    /// Open history can outweigh name and path details when matches have the same relevance.
     private func ranksHigher(_ a: Match, _ b: Match) -> Bool {
-        if a.score != b.score { return a.score > b.score }
+        if a.score.relevance != b.score.relevance { return a.score.relevance > b.score.relevance }
         if a.opens != b.opens { return a.opens > b.opens }
+        if a.score.detail != b.score.detail { return a.score.detail > b.score.detail }
         if a.modified != b.modified { return a.modified > b.modified }
         return a.index < b.index
     }
@@ -51,7 +57,7 @@ extension FileIndex {
     ///    or with typos ("tsiga" finds taiga, 1 typo for words of 4+ letters, 2 for 8+). Fewest jumps and typos first.
     /// At least one word must match the name. Each way down costs rank, so plain matches always come first.
     /// Among plain matches, apps come first.
-    private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry], _ text: Key) -> Int? {
+    private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry], _ text: Key) -> Score? {
         let entry = entries[index]
         guard !entry.isGone, entry.parent >= 0,
               words.contains(where: { $0.mightBeIn(entry.letters, typos: $0.maxTypos) }) else { return nil }
@@ -59,15 +65,15 @@ extension FileIndex {
         let nameCosts = words.map { nameCost($0, entry.letters, key) }
         guard nameCosts.contains(where: { $0 != nil }) else { return nil }  // checked before any slower folder walk
 
-        var score = -key.count - 10 * Int(entry.depth)
+        var score = Score(detail: -key.count - 10 * Int(entry.depth))
         var anyInName = false
         for (w, nameCost) in nameCosts.enumerated() {
             if nameCost == 0 {
                 anyInName = true
             } else if folderAbove(entry, holds: words[w].bytes, entries, text) {
-                score -= 1000
+                score.relevance -= 1000
             } else if let nameCost {
-                score -= nameCost
+                score.relevance -= nameCost
                 anyInName = true
             } else {
                 return nil
@@ -80,12 +86,13 @@ extension FileIndex {
         let positions = plain.map { find(words[$0].bytes, in: key)! }  // where each plain word starts
         let word = words[firstPlain].bytes
         let first = positions[0]
-        if key.elementsEqual(word) || key.starts(with: word + [46]) { score += 3000 }  // "report" or "report.pdf"
-        let startsWord = first == 0 || !isLetter(key[first - 1])
+        if key.elementsEqual(word) || key.starts(with: word + [46]) { score.relevance += 3000 }  // "report" or "report.pdf"
         let isApp = entry.isFolder && key.reversed().starts(with: ".app".utf8.reversed())
-        if isApp && startsWord && first < key.count - 4 { score += 4000 }  // apps first, like Spotlight, but not for "a" in ".app"
-        if first == 0 { score += 2000 } else if startsWord { score += 1000 }
-        if positions == positions.sorted() { score += 500 }
+        let startsNameWord = (first == 0 || !isLetter(key[first - 1])) && (!isApp || first < key.count - 4)
+        if startsNameWord { score.relevance += 1000 }
+        if isApp && startsNameWord { score.relevance += 4000 }  // the bundle extension does not count as an app name
+        if first == 0 { score.detail += 1000 }
+        if positions == positions.sorted() { score.detail += 500 }
         return score
     }
 
