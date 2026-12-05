@@ -44,9 +44,7 @@ var knownRepos: [String: Bool] = [:]
 func inRepo(folder: String) -> Bool {
     guard folder.hasPrefix(home + "/") else { return false }
     if let known = knownRepos[folder] { return known }
-    var isFolder: ObjCBool = false
-    let answer = (FileManager.default.fileExists(atPath: folder + "/.git", isDirectory: &isFolder) && isFolder.boolValue)
-        || inRepo(folder: (folder as NSString).deletingLastPathComponent)
+    let answer = FileManager.default.fileExists(atPath: folder + "/.git") || inRepo(folder: (folder as NSString).deletingLastPathComponent)
     knownRepos[folder] = answer
     return answer
 }
