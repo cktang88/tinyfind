@@ -222,4 +222,28 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
     print("skip blink-8M checks: no model in \(blinkFolder.path) (run scripts/get-models.sh)")
 }
 
+let today = ISO8601DateFormatter().date(from: "2026-12-04T12:00:00Z")!
+let daysAgo = { (days: Double) in today.addingTimeInterval(-days * 86_400) }
+let edited = [daysAgo(1), daysAgo(6), daysAgo(400), daysAgo(30), daysAgo(2), daysAgo(3)]
+let texts = ["", "", "", "Tax year 2025", "", ""]
+let reorder = { (description: String) in
+    DateRule(description, today: today)?.reorder(Array(edited.indices), modified: { edited[$0] }, text: { texts[$0] })
+}
+check(reorder("notes from last week") == [1, 0, 2, 3, 4, 5], "last week puts files edited 4 to 14 days ago first")
+check(reorder("taxes 2025") == [2, 3, 0, 1, 4, 5], "a year matches the edit year or the text")
+check(reorder("latest resume") == [0, 4, 1, 3, 2, 5], "latest sorts only the top 5 newest first")
+check(reorder("resume for a backend role") == nil, "no date words, no date rule")
+
+let colbertFolder = blinkFolder.deletingLastPathComponent().appendingPathComponent("lfm2.5-colbert")
+if let colbert = try? ColBERT(folder: colbertFolder) {
+    // From the model's tokenizer.json via Hugging Face tokenizers 0.23.3, and sentence-transformers 6.3 in float32.
+    check(colbert.tokenIDs(for: "Hello, world! it's 12345 café  \n\n  x") == [36309, 521, 2031, 510, 936, 1090, 730, 10293, 2637, 35499, 767, 509, 730, 3053]
+          && colbert.tokenIDs(for: "#   python run") == [512, 861, 64014, 2685], "LFM2.5 tokens match the Python tokenizer, added tokens included")
+    let score = ColBERT.maxSim(try! colbert.queryVectors("paper that mentions bitter lesson"),
+                               try! colbert.documentVectors("Documents/x.pdf (edited 2026-01-02)\nThe bitter lesson, by Rich Sutton. Hello, world!"))
+    check(abs(score - 27.7438) < 0.05, "LFM2.5-ColBERT MaxSim matches Python")
+} else {
+    print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (run scripts/convert-colbert.py)")
+}
+
 exit(failures == 0 ? 0 : 1)

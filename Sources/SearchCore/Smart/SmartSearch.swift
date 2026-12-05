@@ -5,6 +5,7 @@ import Foundation
 /// Safe to call from any thread.
 public final class SmartSearch {
     private let firstPass: FirstPass
+    private let secondPass: SecondPass?  // nil without the converted LFM2.5-ColBERT model: the first pass's order stands
     private let home: String
     private let reader = FileTextReader()
     private let repos: RepoCheck
@@ -14,6 +15,7 @@ public final class SmartSearch {
     /// Throws when the blink-8M files are not in `modelFolder`.
     public init(modelFolder: URL, home: String) throws {
         firstPass = FirstPass(embedding: try StaticEmbedding(folder: modelFolder.appendingPathComponent("blink-8M")))
+        secondPass = (try? ColBERT(folder: modelFolder.appendingPathComponent("lfm2.5-colbert"))).map(SecondPass.init)
         self.home = home
         repos = RepoCheck(home: home)
     }
@@ -22,7 +24,19 @@ public final class SmartSearch {
     public func search(_ description: String, among files: [(path: String, modified: Date)],
                        isCancelled: () -> Bool = { false }) -> [String]? {
         guard let summaries = summarize(files, isCancelled: isCancelled) else { return nil }
-        return firstPass.top(description, in: summaries).map { files[$0].path }
+        let top = firstPass.top(description, in: summaries).map { files[$0] }
+        guard let secondPass, !isCancelled() else { return top.map(\.path) }
+        let candidates = top.map { file in
+            Candidate(path: file.path, label: label(file.path), modified: file.modified) { [reader] in
+                autoreleasepool { reader.text(at: file.path, maxCharacters: FirstPass.textCharacters) ?? "" }
+            }
+        }
+        guard let order = try? secondPass.order(description, candidates) else { return top.map(\.path) }
+        return order.map { top[$0].path }
+    }
+
+    private func label(_ path: String) -> String {
+        path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
     }
 
     /// Reads and summarizes files not seen before, on every core.
@@ -41,8 +55,7 @@ public final class SmartSearch {
                 }
                 let inRepo = repos.contains(path)
                 let text = inRepo ? "" : autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.textCharacters) ?? "" }
-                let label = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
-                let summary = firstPass.summary(path: label, text: text, modified: modified, inRepo: inRepo)
+                let summary = firstPass.summary(path: label(path), text: text, modified: modified, inRepo: inRepo)
                 lock.lock()
                 summaries[path] = summary
                 lock.unlock()
