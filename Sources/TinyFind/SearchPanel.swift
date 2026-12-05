@@ -31,6 +31,10 @@ final class SearchPanel: NSPanel {
         setContentSize(SearchView.biggest)
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handle(event) ?? event }
         model.dismiss = { [weak self] in self?.hide(restoreFocus: false) }
+        // A click in another app hides the panel even if it never got focus, so resignKey never runs (seen on macOS 26).
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            if let self, isVisible { hide(restoreFocus: false) }
+        }
         // On the next turn of the main loop, since this fires before `selected` changes.
         selectionWatch = model.$selected.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reloadPreview() }
     }
@@ -70,6 +74,8 @@ final class SearchPanel: NSPanel {
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - screen.height * 0.12))
         alphaValue = 0
+        contentView?.layoutSubtreeIfNeeded()  // draw the cleared search now: a hidden window can keep its last picture
+        contentView?.display()
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
         // An app that was never activated can drop the first request for focus, so ask again.
