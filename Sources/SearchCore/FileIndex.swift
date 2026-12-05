@@ -17,6 +17,24 @@ struct Entry {
     var isGone = false
 }
 
+struct OpenHistory {
+    let count: UInt16
+    let lastOpened: UInt32  // Unix seconds, or zero when an older index did not store the date
+
+    static var now: UInt32 { UInt32(clamping: Int(Date().timeIntervalSince1970)) }
+
+    func frecency(at now: UInt32) -> UInt32 {
+        let count = UInt32(count)
+        guard lastOpened > 0 else { return count }
+        let age = now - min(now, lastOpened)
+        // Zoxide's weights scaled by four to preserve fractions with integer comparisons.
+        if age < 60 * 60 { return count * 16 }
+        if age < 24 * 60 * 60 { return count * 8 }
+        if age < 7 * 24 * 60 * 60 { return count * 2 }
+        return count
+    }
+}
+
 /// Every file and folder name under the root folder and the other roots, kept in memory.
 /// Each root is a top-level entry: its name is its whole path, and it has no parent.
 public final class FileIndex {
@@ -25,7 +43,7 @@ public final class FileIndex {
     var entries: [Entry] = []
     var text: [UInt8] = []  // every name and search key, back to back
     var folders: [Int: Int32] = [:]  // indexed folders by their path's hash, for applying changes; storing paths took 23 MB
-    var opens: [Int32: UInt16] = [:]  // how often you opened each entry from TinyFind
+    var openHistory: [Int32: OpenHistory] = [:]
     public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
 
     public init(root: String, otherRoots: [String] = []) {
@@ -42,6 +60,7 @@ public final class FileIndex {
         entries = []
         text = []
         folders = [:]
+        openHistory = [:]
         for root in roots {
             crawl(add(Item(name: root, isFolder: true, modified: 0), parent: -1), at: root, rules: [])
         }
@@ -72,7 +91,9 @@ public final class FileIndex {
         guard let folder = folder(at: (path as NSString).deletingLastPathComponent),
               let entry = entries.indices.first(where: { entries[$0].parent == folder && !entries[$0].isGone && self.name($0) == name })
         else { return }
-        opens[Int32(entry)] = min(opens[Int32(entry)] ?? 0, UInt16.max - 1) + 1
+        let id = Int32(entry)
+        let count = min(openHistory[id]?.count ?? 0, UInt16.max - 1) + 1
+        openHistory[id] = OpenHistory(count: count, lastOpened: OpenHistory.now)
     }
 
     /// The indexed folder at this path, checked against its real path in case two paths share a hash.

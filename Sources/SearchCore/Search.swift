@@ -3,7 +3,7 @@ import Foundation
 private struct Match {
     let index: Int
     let score: Score
-    let opens: UInt16
+    let frecency: UInt32
     let modified: UInt32
 }
 
@@ -16,6 +16,7 @@ extension FileIndex {
     /// Paths that match every word typed, best first. See `score` for the rules.
     public func search(_ text: String, limit: Int = 50) -> [String] {
         guard !words(in: text).isEmpty else { return [] }
+        let now = OpenHistory.now
         // Split the list into chunks, score them on every core, keep each chunk's best, then merge.
         // Each chunk makes its own words: cores that share an array slow each other down by counting references to it.
         let chunks = ProcessInfo.processInfo.activeProcessorCount * 4
@@ -25,10 +26,12 @@ extension FileIndex {
                 let range = (entries.count * chunk / chunks)..<(entries.count * (chunk + 1) / chunks)
                 let words = words(in: text).map(TypedWord.init)
                 let entries = self.entries
-                let opens = self.opens
+                let openHistory = self.openHistory
                 let found = self.text.withUnsafeBufferPointer { text in
-                    range.compactMap { i in
-                        score(i, words, entries, text).map { Match(index: i, score: $0, opens: opens[Int32(i)] ?? 0, modified: entries[i].modified) }
+                    range.compactMap { i -> Match? in
+                        guard let score = score(i, words, entries, text) else { return nil }
+                        let frecency = openHistory[Int32(i)]?.frecency(at: now) ?? 0
+                        return Match(index: i, score: score, frecency: frecency, modified: entries[i].modified)
                     }
                 }
                 bestPerChunk[chunk] = Array(found.sorted(by: ranksHigher).prefix(limit))
@@ -44,7 +47,7 @@ extension FileIndex {
     /// Open history can outweigh name and path details when matches have the same relevance.
     private func ranksHigher(_ a: Match, _ b: Match) -> Bool {
         if a.score.relevance != b.score.relevance { return a.score.relevance > b.score.relevance }
-        if a.opens != b.opens { return a.opens > b.opens }
+        if a.frecency != b.frecency { return a.frecency > b.frecency }
         if a.score.detail != b.score.detail { return a.score.detail > b.score.detail }
         if a.modified != b.modified { return a.modified > b.modified }
         return a.index < b.index

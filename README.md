@@ -23,7 +23,7 @@ Press <kbd>⌘</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - ☁️ **iCloud Drive too**, without downloading anything.
 - 👀 **Quick Look.** <kbd>⌘</kbd> <kbd>Y</kbd> previews the selected file.
 - 🖱️ **Drag and drop.** Drag a result into Finder to move it, or into any app.
-- 🧠 **Learns.** Among similarly matching results, the ones you open most go first.
+- 🧠 **Learns.** Among similarly matching results, the ones you open often and recently rank higher.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
 - 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
 - 🔒 **Private.** No network code. No dependencies.
