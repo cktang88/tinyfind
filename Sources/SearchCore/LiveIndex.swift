@@ -11,6 +11,9 @@ public final class LiveIndex {
     private var index: FileIndex
     private var watcher: FolderWatcher?
     private var pendingSearch: DispatchWorkItem?  // main thread only
+    private let smart = SmartSearch()
+    private let contents = DispatchQueue(label: "content search", qos: .userInitiated)  // reading files never holds up the index
+    private var contentSearch: CancelFlag?  // main thread only
     private var catchUp: DispatchWorkItem?  // index queue only, like the two below
     private var catchUpPaths: Set<String> = []
     private var firstDropTime: Date?
@@ -37,13 +40,38 @@ public final class LiveIndex {
 
     /// Call on the main thread. A search still waiting in the queue is cancelled, so only the latest one runs.
     public func search(_ text: String, then deliver: @escaping ([String]) -> Void) {
-        pendingSearch?.cancel()
+        cancelSearches()
         let search = DispatchWorkItem { [self] in
             let results = index.search(text)
             DispatchQueue.main.async { deliver(results) }
         }
         pendingSearch = search
         queue.async(execute: search)
+    }
+
+    /// Finds a file from a description, like "latest resume that mentions pharmacy". Call on the main thread.
+    /// Picks candidates by name on the index queue, then reads their contents on another. A newer search of either kind cancels it.
+    public func smartSearch(_ description: String, then deliver: @escaping ([SmartResult]) -> Void) {
+        cancelSearches()
+        let query = smart.parse(description)
+        guard !query.isEmpty else { return deliver([]) }
+        let cancelled = CancelFlag()
+        contentSearch = cancelled
+        let search = DispatchWorkItem { [self] in
+            let candidates = index.smartCandidates(for: query, limit: smart.maxCandidates)
+            contents.async { [self] in
+                guard let results = smart.rank(candidates, for: query, isCancelled: { cancelled.isCancelled }) else { return }
+                DispatchQueue.main.async { if !cancelled.isCancelled { deliver(results) } }
+            }
+        }
+        pendingSearch = search
+        queue.async(execute: search)
+    }
+
+    private func cancelSearches() {
+        pendingSearch?.cancel()
+        contentSearch?.cancel()
+        contentSearch = nil
     }
 
     public func recordOpen(_ path: String) {

@@ -79,6 +79,28 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 
 To use <kbd>⌥</kbd> <kbd>Space</kbd> instead, run `defaults write local.tinyfind CommandSpace -bool false`, then quit and reopen TinyFind.
 
+## 🔮 Described search (opt-in)
+
+Remember roughly what a file is called and what it says, but not its name? Turn on described search:
+
+```sh
+defaults write local.tinyfind SmartSearch -bool true
+```
+
+Then start a search with <kbd>?</kbd> and describe the file:
+
+```
+?latest resume that mentions pharmacy
+```
+
+TinyFind finds files whose names fit (`resume`, also `cv`), reads the start of each one, and ranks them by what they say. Each result shows its matching line. It reads plain text, PDF, Word, RTF and OpenDocument files, on your Mac only.
+
+- Words like **with**, **about**, **that** or **mentions** split the name from the contents. Without one, the first word is the name.
+- **latest** or **newest** puts the newest matching file first.
+- **pdf**, **slides** or **spreadsheet** keeps only those kinds of file.
+
+It is off by default, and TinyFind stays a plain name search until you turn it on.
+
 ## 🛠️ Development
 
 ```sh

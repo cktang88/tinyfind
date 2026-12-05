@@ -5,6 +5,8 @@ import SearchCore
 final class SearchModel: ObservableObject {
     @Published var query = "" { didSet { search() } }
     @Published private(set) var results: [String] = []
+    @Published private(set) var snippets: [String: String] = [:]  // for described searches: the matching line in each file
+    @Published private(set) var isReadingFiles = false
     @Published var selected = 0
     @Published private(set) var status = "Indexing…"
 
@@ -29,12 +31,27 @@ final class SearchModel: ObservableObject {
 
     func search() {
         let text = query
-        index.search(text) { [weak self] results in
-            guard let self, text == self.query else { return }  // a newer search is on its way
-            self.results = results
-            self.selected = 0
-            self.stillMouse = NSEvent.mouseLocation
+        if let description = SmartSearchSetting.description(in: text) {
+            isReadingFiles = true
+            index.smartSearch(description) { [weak self] found in
+                guard let self, text == self.query else { return }  // a newer search is on its way
+                self.isReadingFiles = false
+                self.show(found.map(\.path), snippets: found.reduce(into: [:]) { $0[$1.path] = $1.snippet })
+            }
+        } else {
+            isReadingFiles = false
+            index.search(text) { [weak self] results in
+                guard let self, text == self.query else { return }
+                self.show(results, snippets: [:])
+            }
         }
+    }
+
+    private func show(_ results: [String], snippets: [String: String]) {
+        self.results = results
+        self.snippets = snippets
+        selected = 0
+        stillMouse = NSEvent.mouseLocation
     }
 
     func move(_ step: Int) {

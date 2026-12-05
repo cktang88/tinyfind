@@ -9,8 +9,10 @@ struct SearchView: View {
     @ObservedObject var model: SearchModel
     @FocusState private var typing: Bool
 
+    /// The typed words, for highlighting. A described search's "?" is not a word.
     private var words: [String] {
-        model.query.split(whereSeparator: { $0 == " " || $0 == "/" }).map(String.init)
+        let text = SmartSearchSetting.description(in: model.query) ?? model.query
+        return text.split(whereSeparator: { $0 == " " || $0 == "/" }).map(String.init)
     }
 
     var body: some View {
@@ -19,7 +21,7 @@ struct SearchView: View {
             if !words.isEmpty {
                 Divider()
                 if model.results.isEmpty {
-                    Text("No matches")
+                    Text(model.isReadingFiles ? "Reading files…" : "No matches")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 64)
                 } else {
@@ -42,7 +44,7 @@ struct SearchView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.secondary)
-            TextField("Search files", text: $model.query)
+            TextField(SmartSearchSetting.isOn ? "Search files, or ? to describe one" : "Search files", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 24, weight: .light))
                 .focused($typing)
@@ -59,7 +61,7 @@ struct SearchView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.results.enumerated()), id: \.offset) { index, path in
-                        ResultRow(path: path, words: words, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
+                        ResultRow(path: path, snippet: model.snippets[path], words: words, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
                             .id(index)
                             .onContinuousHover { if case .active = $0 { model.hover(index) } }
                             .onTapGesture { model.selected = index; model.open(inFinder: false) }
@@ -105,6 +107,7 @@ private struct SystemBackground: ViewModifier {
 
 private struct ResultRow: View {
     let path: String
+    let snippet: String?  // the matching line, for a described search; shown in place of the folder
     let words: [String]
     let isSelected: Bool
     let iconMoved: (CGRect) -> Void  // where the icon is in the window, for Quick Look to grow out of
@@ -120,12 +123,13 @@ private struct ResultRow: View {
                 Text(highlighted(url.lastPathComponent))
                     .font(.system(size: 14))
                     .lineLimit(1)
-                Text(highlighted(folderName(of: url)))
+                Text(highlighted(snippet ?? folderName(of: url)))
                     .font(.system(size: 11))
                     .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(snippet == nil ? .middle : .tail)
             }
+            .help(snippet == nil ? "" : folderName(of: url))  // the folder is still a hover away
             Spacer(minLength: 0)
         }
         .foregroundStyle(isSelected ? .white : .primary)

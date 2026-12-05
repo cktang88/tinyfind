@@ -179,4 +179,45 @@ check(reloadedWithApps.load(from: savedFile), "a saved index with other roots lo
 check(reloadedWithApps.search("ch").first == apps + "/Google Chrome.app", "app ranking remembers opens after reloading the index")
 check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved index with different roots is refused, so it is built again")
 
+// Described search: the parser, the keyword scorer, then both on real files.
+let parser = SmartQueryParser()
+let described = parser.parse("Latest résumé that mentions pharmacy")
+check(described.nameWords == [["resume", "cv", "curriculum"]] && described.contentWords == ["pharmacy"] && described.newestFirst,
+      "a description splits into name words with stand-ins, content words, and newest first")
+check(parser.parse("resume pharmacy").contentWords == ["resume", "pharmacy"], "without a linking word, the first word names the file and every word is searched inside")
+let kindOnly = parser.parse("pdf about taxes")
+check(kindOnly.nameWords.isEmpty && kindOnly.extensions == ["pdf"] && kindOnly.contentWords == ["taxes"], "kind words become extension filters")
+check(parser.parse("the of a").isEmpty, "filler words alone describe nothing")
+
+let scored = KeywordScorer().score(["pharmacy " + String(repeating: "pharmacy ", count: 40), "pharmacist intern", nil, "barista"],
+                                   against: ["pharmacy", "intern"])
+check(scored[1].score > scored[0].score, "a file holding every described word beats one repeating a single word")
+check(scored[0].score > 0 && scored[2] == .none && scored[3] == .none, "unreadable and unmatched files score zero")
+check(scored[1].snippet == "pharmacist intern", "the snippet is the matching line")
+
+make("smart/Resume 2023.txt", "Barista\nCoffee shop, two years")
+make("smart/Resume 2024.txt", "Experience\nPharmacy technician intern at Walgreens\nCPR certified")
+make("smart/old/cv.txt", "Volunteer at the hospital pharmacy")
+make("smart/pharmacy notes.txt", "Not a resume")
+try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86_400 * 400)], ofItemAtPath: root + "/smart/old/cv.txt")
+try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -86_400 * 30)], ofItemAtPath: root + "/smart/Resume 2023.txt")
+let smartIndex = FileIndex(root: root + "/smart")
+smartIndex.rebuild()
+let smart = SmartSearch()
+func describe(_ text: String) -> [SmartResult] {
+    let query = smart.parse(text)
+    return smart.rank(smartIndex.smartCandidates(for: query, limit: smart.maxCandidates), for: query) ?? []
+}
+let latest = describe("latest resume that mentions pharmacy").map { URL(fileURLWithPath: $0.path).lastPathComponent }
+check(latest == ["Resume 2024.txt", "cv.txt", "Resume 2023.txt"], "matching contents first, newest first, stand-in names included, others last")
+check(describe("resume about pharmacy").first { $0.path.hasSuffix("Resume 2024.txt") }?.snippet == "Pharmacy technician intern at Walgreens",
+      "results carry the matching line")
+check(describe("resume about barista coffee").first.map { URL(fileURLWithPath: $0.path).lastPathComponent } == "Resume 2023.txt",
+      "without newest first, the best content match leads")
+check(describe("pdf about pharmacy").isEmpty, "a kind filter with no files of that kind finds nothing")
+check(describe("text about walgreens").first.map { URL(fileURLWithPath: $0.path).lastPathComponent } == "Resume 2024.txt",
+      "with no name words, the newest readable files of the kind are searched")
+check(smart.rank([root + "/smart/Resume 2024.txt"], for: smart.parse("resume about pharmacy"), isCancelled: { true }) == nil,
+      "a cancelled search returns nothing")
+
 exit(failures == 0 ? 0 : 1)
