@@ -8,6 +8,7 @@ let package = Package(
         .target(name: "SearchCore"),
         .executableTarget(name: "TinyFind", dependencies: ["SearchCore"]),
         .executableTarget(name: "fsbench", dependencies: ["SearchCore"], path: "Sources/Bench"),
+        .executableTarget(name: "fseval", dependencies: ["SearchCore"], path: "Sources/Eval"),
         .executableTarget(name: "fscheck", dependencies: ["SearchCore"], path: "Sources/Checks"),
     ],
     swiftLanguageModes: [.v5]

@@ -1,0 +1,141 @@
+import Foundation
+
+/// What the first pass keeps about one file: its words and one blink vector, both from its path and the start of its text.
+public struct FileSummary {
+    public let modified: Date
+    public let inRepo: Bool
+    let words: [UInt64]  // sorted stems, each packed into one number
+    let vector: [Float]
+
+    public init(modified: Date, inRepo: Bool, words: [UInt64], vector: [Float]) {
+        self.modified = modified
+        self.inRepo = inRepo
+        self.words = Array(Set(words)).sorted()
+        self.vector = vector
+    }
+}
+
+/// The cheap filter over every file: rank by shared words, rank by blink similarity, fuse the two lists, keep the top few.
+public struct FirstPass {
+    public static let keep = 50
+    public static let textCharacters = 3000
+    static let listLength = 200
+    static let fusionOffset = 60.0
+
+    let embedding: StaticEmbedding
+
+    public init(embedding: StaticEmbedding) {
+        self.embedding = embedding
+    }
+
+    /// Files in git repos keep only their path words. The Python design ranked them below every other file in both lists,
+    /// so with 200 files outside repos they never made the similarity list, and their text costs the most memory.
+    public func summary(path: String, text: String, modified: Date, inRepo: Bool) -> FileSummary {
+        if inRepo {
+            return FileSummary(modified: modified, inRepo: true, words: stems(in: path), vector: [])
+        }
+        let text = String(String.UnicodeScalarView(text.unicodeScalars.prefix(Self.textCharacters)))
+        return FileSummary(modified: modified, inRepo: false, words: stems(in: path + " " + text),
+                           vector: embedding.vector(for: path + "\n" + text))
+    }
+
+    /// Indexes of the files that best fit the description, best first.
+    public func top(_ description: String, in files: [FileSummary], keep: Int = keep) -> [Int] {
+        let byWords = Self.rankByWords(Set(stems(in: description)), files)
+        let bySimilarity = Self.rankBySimilarity(embedding.vector(for: description), files)
+        return fused([byWords, bySimilarity]).prefix(keep).map { $0 }
+    }
+
+    /// Files sharing any word: outside git repos first, then by how many words they share, then newest.
+    public static func rankByWords(_ wanted: Set<UInt64>, _ files: [FileSummary]) -> [Int] {
+        guard !wanted.isEmpty else { return [] }
+        let wantedWords = Array(wanted)
+        let shared = files.map { file in wantedWords.filter { file.words.containsSorted($0) }.count }
+        return files.indices.filter { shared[$0] > 0 }.sorted { a, b in
+            if files[a].inRepo != files[b].inRepo { return !files[a].inRepo }
+            if shared[a] != shared[b] { return shared[a] > shared[b] }
+            if files[a].modified != files[b].modified { return files[a].modified > files[b].modified }
+            return a > b
+        }.prefix(listLength).map { $0 }
+    }
+
+    /// Files outside git repos by cosine similarity to the description.
+    public static func rankBySimilarity(_ query: [Float], _ files: [FileSummary]) -> [Int] {
+        let scores = files.map { file in zip(file.vector, query).reduce(0) { $0 + $1.0 * $1.1 } }
+        return files.indices.filter { !files[$0].inRepo }.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }.prefix(listLength).map { $0 }
+    }
+}
+
+/// Reciprocal rank fusion: each list adds 1 / (60 + rank) to a file's score. Ties keep the order files were first seen.
+public func fused(_ lists: [[Int]]) -> [Int] {
+    var score: [Int: Double] = [:]
+    var firstSeen: [Int] = []
+    for list in lists {
+        for (rank, file) in list.enumerated() {
+            if score[file] == nil { firstSeen.append(file) }
+            score[file, default: 0] += 1 / (FirstPass.fusionOffset + Double(rank))
+        }
+    }
+    let order = Dictionary(uniqueKeysWithValues: firstSeen.enumerated().map { ($1, $0) })
+    return firstSeen.sorted { score[$0]! != score[$1]! ? score[$0]! > score[$1]! : order[$0]! < order[$1]! }
+}
+
+/// Lowercase words of 3+ letters or digits, minus filler words, cut to a crude stem of at most 6 characters.
+public func stems(in text: String) -> [UInt64] {
+    var stems: [UInt64] = []
+    var word: [UInt8] = []
+    func finish() {
+        if word.count >= 3, !fillerWords.contains(word) { stems.append(packed(stem(word))) }
+        word = []
+    }
+    for scalar in text.lowercased().unicodeScalars {
+        if ("a"..."z").contains(scalar) || ("0"..."9").contains(scalar) {
+            word.append(UInt8(scalar.value))
+        } else {
+            finish()
+        }
+    }
+    finish()
+    return stems
+}
+
+/// "tires" and "tire" meet at "tire"; "studies" at "study".
+func stem(_ word: [UInt8]) -> ArraySlice<UInt8> {
+    var word = word
+    if word.count > 4 && word.ends(with: "ies") {
+        word = word.dropLast(3) + Array("y".utf8)
+    } else if word.count > 3 && word.ends(with: "s") && !word.ends(with: "ss") {
+        word.removeLast()
+    } else if word.count > 5 && word.ends(with: "ing") {
+        word.removeLast(3)
+    } else if word.count > 4 && word.ends(with: "ed") {
+        word.removeLast(2)
+    }
+    return word.prefix(6)
+}
+
+func packed(_ stem: ArraySlice<UInt8>) -> UInt64 {
+    stem.reduce(0) { $0 << 8 | UInt64($1) }
+}
+
+private let fillerWords: Set<[UInt8]> = Set("""
+    a an the my our of for to in and or it is was one file files doc document documents find me i some has have had \
+    this from that with about which where who what when latest newest recent last
+    """.split(separator: " ").map { Array($0.utf8) })
+
+extension Array where Element == UInt8 {
+    func ends(with suffix: String) -> Bool {
+        count >= suffix.utf8.count && self[(count - suffix.utf8.count)...].elementsEqual(suffix.utf8)
+    }
+}
+
+extension Array where Element == UInt64 {
+    func containsSorted(_ value: UInt64) -> Bool {
+        var low = 0, high = count
+        while low < high {
+            let mid = (low + high) / 2
+            if self[mid] < value { low = mid + 1 } else { high = mid }
+        }
+        return low < count && self[low] == value
+    }
+}
