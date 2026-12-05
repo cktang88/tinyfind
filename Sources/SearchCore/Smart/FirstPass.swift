@@ -1,7 +1,7 @@
 import Foundation
 
 /// What the first pass keeps about one file: its words and one blink vector, both from its path and the start of its text.
-public struct FileSummary {
+public struct FileSummary: Equatable {
     public let modified: Date
     public let inRepo: Bool
     let words: [UInt64]  // sorted stems, each packed into one number

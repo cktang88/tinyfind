@@ -202,6 +202,24 @@ make("code/photo.png", "budget")
 check(FileTextReader().text(at: root + "/code/main.py", maxCharacters: 100) == "total = sum(budget)", "code files are read as text")
 check(FileTextReader().text(at: root + "/code/photo.png", maxCharacters: 100) == nil, "images are not read")
 
+let summariesFile = URL(fileURLWithPath: root + "/summaries.bin")
+let summaries = [
+    "/x/a.txt": FileSummary(modified: older, inRepo: false, words: stems(in: "budget report"), vector: [0.5, -0.25]),
+    "/x/é.txt": FileSummary(modified: newer, inRepo: false, words: [], vector: [1, 0]),
+    "/x/repo/main.py": FileSummary(modified: newer, inRepo: true, words: stems(in: "main"), vector: []),
+]
+SavedSummaries.save(summaries, dimension: 2, to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == summaries.filter { !$0.value.inRepo },
+      "summaries of files outside repos load back as saved")
+check(SavedSummaries.load(from: summariesFile, dimension: 3) == nil, "summaries saved for another model are not used")
+let savedSummaries = try! Data(contentsOf: summariesFile)
+try! savedSummaries.dropLast().write(to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a cut-short summaries file is not used")
+var oldFormat = savedSummaries
+oldFormat[0] = 0
+try! oldFormat.write(to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a summaries file in an older format is not used")
+
 let blinkFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TinyFind/models/blink-8M")
 if let blink = try? StaticEmbedding(folder: blinkFolder) {
     // Token ids and similarities from Python model2vec 0.10.0 (StaticModel.encode), with unknown tokens removed.
@@ -218,6 +236,22 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
     check(abs(cosine("Café résumé naïve", "resume best fitting a backend role") - 0.31048) < 0.0001
           && abs(cosine("resume best fitting a backend role", "Documents/Resume_final_v3.pdf\nMaria Lopez, CPhT") - 0.23775) < 0.0001,
           "blink-8M similarities match Python")
+
+    make("notes/a.txt", "budget")
+    make("notes/b.txt", "garden")
+    let (a, b) = (root + "/notes/a.txt", root + "/notes/b.txt")
+    let firstRun = try! SmartSearch(modelFolder: blinkFolder.deletingLastPathComponent(), home: root)
+    firstRun.load(from: summariesFile)
+    _ = firstRun.search("budget", among: [(a, older, false), (b, older, false)])
+    firstRun.save(to: summariesFile)
+    check(SavedSummaries.load(from: summariesFile, dimension: blink.dimension)?.keys.sorted() == [a, b],
+          "described search saves what it read, even after finding an unusable file")
+    let secondRun = try! SmartSearch(modelFolder: blinkFolder.deletingLastPathComponent(), home: root)
+    secondRun.load(from: summariesFile)
+    _ = secondRun.search("budget", among: [(a, newer, false)])
+    secondRun.save(to: summariesFile)
+    let afterChange = SavedSummaries.load(from: summariesFile, dimension: blink.dimension)
+    check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer, "a changed file is read again and a deleted one is dropped")
 } else {
     print("skip blink-8M checks: no model in \(blinkFolder.path) (run scripts/get-models.sh)")
 }

@@ -94,7 +94,7 @@ Then start a search with <kbd>?</kbd> and describe the file:
 ?paper that mentions bitter lesson
 ```
 
-TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning. The first search reads every file, which takes a while; later searches take about a second. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
+TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
 
 ## 🛠️ Development
 
@@ -102,6 +102,7 @@ TinyFind reads the start of each file on your Mac and ranks files by shared word
 swift build -c release && .build/release/fscheck   # run checks
 .build/release/fsbench readme                      # measure speed and memory
 .build/release/fseval firstpass ~/Library/Application\ Support/TinyFind/models dump.json queries.json  # described search eval
+.build/release/fseval profile ~/Library/Application\ Support/TinyFind/models  # where a described search spends its time
 ```
 
 ## 📄 License

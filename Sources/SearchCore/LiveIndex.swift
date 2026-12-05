@@ -6,6 +6,7 @@ public final class LiveIndex {
     public var onUpdate: ((_ fileCount: Int) -> Void)?  // called on the main thread
 
     private let savedFile: URL
+    private let savedSummaries: URL
     private let queue = DispatchQueue(label: "index", qos: .userInitiated)
     private let events = DispatchQueue(label: "file events", qos: .utility)
     private var index: FileIndex
@@ -13,7 +14,7 @@ public final class LiveIndex {
     private var pendingSearch: DispatchWorkItem?  // main thread only
     private let modelFolder: URL
     private let contents = DispatchQueue(label: "content search", qos: .userInitiated)  // reading files never holds up the index
-    private var smart: SmartSearch?  // contents queue only, made at the first described search
+    private var smart: SmartSearch?  // contents queue only, made when first needed
     private var contentSearch: CancelFlag?  // main thread only
     private var catchUp: DispatchWorkItem?  // index queue only, like the two below
     private var catchUpPaths: Set<String> = []
@@ -21,6 +22,7 @@ public final class LiveIndex {
 
     public init(root: String, otherRoots: [String], savedFile: URL, modelFolder: URL) {
         self.savedFile = savedFile
+        savedSummaries = savedFile.deletingLastPathComponent().appendingPathComponent("summaries.bin")
         self.modelFolder = modelFolder
         index = FileIndex(root: root, otherRoots: otherRoots)
     }
@@ -58,16 +60,37 @@ public final class LiveIndex {
         let cancelled = CancelFlag()
         contentSearch = cancelled
         let search = DispatchWorkItem { [self] in
-            let files = index.files()
+            let files = index.files(home: index.root)
             contents.async { [self] in
-                if smart == nil { smart = try? SmartSearch(modelFolder: modelFolder, home: index.root) }
-                guard let smart else { return DispatchQueue.main.async { deliver(nil) } }
-                guard let results = smart.search(description, among: files, isCancelled: { cancelled.isCancelled }) else { return }
-                DispatchQueue.main.async { if !cancelled.isCancelled { deliver(results) } }
+                guard let smart = loadSmartSearch() else { return DispatchQueue.main.async { deliver(nil) } }
+                let results = smart.search(description, among: files, isCancelled: { cancelled.isCancelled })
+                if let results { DispatchQueue.main.async { if !cancelled.isCancelled { deliver(results) } } }
+                smart.save(to: savedSummaries)
             }
         }
         pendingSearch = search
         queue.async(execute: search)
+    }
+
+    /// Reads new and changed files now, so the first described search does not wait for them.
+    public func prepareSmartSearch() {
+        queue.async { [self] in
+            let files = index.files(home: index.root)
+            contents.async { [self] in
+                guard let smart = loadSmartSearch() else { return }
+                smart.update(files)
+                smart.save(to: savedSummaries)
+            }
+        }
+    }
+
+    /// Contents queue only. Nil when the model files are missing.
+    private func loadSmartSearch() -> SmartSearch? {
+        if smart == nil, let made = try? SmartSearch(modelFolder: modelFolder, home: index.root) {
+            made.load(from: savedSummaries)
+            smart = made
+        }
+        return smart
     }
 
     private func cancelSearches() {
