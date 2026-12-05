@@ -25,6 +25,7 @@ public final class FileIndex {
     var entries: [Entry] = []
     var text: [UInt8] = []  // every name and search key, back to back
     var folders: [Int: Int32] = [:]  // indexed folders by their path's hash, for applying changes; storing paths took 23 MB
+    var opens: [Int32: UInt16] = [:]  // how often you opened each entry from TinyFind; breaks ties in search
     public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
 
     public init(root: String, otherRoots: [String] = []) {
@@ -63,6 +64,15 @@ public final class FileIndex {
         entries.append(Entry(letters: letterMask(key), nameStart: nameStart, keyStart: keyStart, parent: parent, modified: item.modified,
                              nameLength: UInt16(name.count), keyLength: UInt16(key.count), depth: depth, isFolder: item.isFolder))
         return Int32(entries.count - 1)
+    }
+
+    /// Counts one more open of the file or folder at this path, if it is indexed.
+    public func recordOpen(_ path: String) {
+        let name = (path as NSString).lastPathComponent
+        guard let folder = folder(at: (path as NSString).deletingLastPathComponent),
+              let entry = entries.indices.first(where: { entries[$0].parent == folder && !entries[$0].isGone && self.name($0) == name })
+        else { return }
+        opens[Int32(entry)] = min(opens[Int32(entry)] ?? 0, UInt16.max - 1) + 1
     }
 
     /// The indexed folder at this path, checked against its real path in case two paths share a hash.

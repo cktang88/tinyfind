@@ -1,8 +1,12 @@
 import AppKit
 import Carbon.HIToolbox
 
+/// iCloud Drive is inside ~/Library, which the crawl skips, so it is searched on its own when it is turned on.
+let iCloudDrive = NSHomeDirectory() + "/Library/Mobile Documents/com~apple~CloudDocs"
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let model = SearchModel(root: NSHomeDirectory(), otherRoots: ["/Applications", "/System/Applications"])
+    private let model = SearchModel(root: NSHomeDirectory(), otherRoots: ["/Applications", "/System/Applications"]
+                                        + (FileManager.default.fileExists(atPath: iCloudDrive) ? [iCloudDrive] : []))
     private var panel: SearchPanel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {

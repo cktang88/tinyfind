@@ -46,6 +46,10 @@ public final class LiveIndex {
         queue.async(execute: search)
     }
 
+    public func recordOpen(_ path: String) {
+        queue.async { [self] in index.recordOpen(path) }
+    }
+
     public func save() {
         queue.sync { index.save(to: savedFile) }
     }

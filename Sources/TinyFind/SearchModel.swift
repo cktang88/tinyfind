@@ -9,6 +9,7 @@ final class SearchModel: ObservableObject {
     @Published private(set) var status = "Indexing…"
 
     private let index: LiveIndex
+    var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
     init(root: String, otherRoots: [String]) {
@@ -47,9 +48,13 @@ final class SearchModel: ObservableObject {
         selected = row
     }
 
+    var selectedURL: URL? {
+        results.indices.contains(selected) ? URL(fileURLWithPath: results[selected]) : nil
+    }
+
     func open(inFinder: Bool) {
-        guard results.indices.contains(selected) else { return }
-        let url = URL(fileURLWithPath: results[selected])
+        guard let url = selectedURL else { return }
+        index.recordOpen(url.path)
         if inFinder {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {

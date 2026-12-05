@@ -1,14 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
+import Quartz
 import SwiftUI
 
 /// A floating panel that takes typing while the app you were in stays in front, like Spotlight.
 /// Opens, hides and hands focus back the way Tinycast's palette does (PalettePanel and PaletteWindowController).
 final class SearchPanel: NSPanel {
     private let model: SearchModel
-    private var top: CGFloat = 0  // the window grows and shrinks downward from here
     private var previousApp: NSRunningApplication?  // gets focus back when Esc hides the panel
     private var hidOnPress = false
+    private var selectionWatch: AnyCancellable?
 
     init(model: SearchModel) {
         self.model = model
@@ -22,22 +24,18 @@ final class SearchPanel: NSPanel {
         animationBehavior = .none  // not Tinycast's .documentWindow: it delayed typing by up to 0.5 s in the self-test
         backgroundColor = .clear
         isOpaque = false
-        if #available(macOS 26.0, *) {
-            hasShadow = false  // Liquid Glass draws its own
-        } else {
-            hasShadow = true
-        }
-        contentView = NSHostingView(rootView: SearchView(model: model))
+        hasShadow = false  // SearchView draws it, so it follows the panel as it grows
+        let host = NSHostingView(rootView: SearchView(model: model))
+        host.sizingOptions = []  // a fixed size: the panel grows inside it, see SearchView
+        contentView = host
+        setContentSize(SearchView.biggest)
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handle(event) ?? event }
+        // On the next turn of the main loop, since this fires before `selected` changes.
+        selectionWatch = model.$selected.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reloadPreview() }
     }
 
     override var canBecomeKey: Bool { true }  // so the search field can take typing
     override var canBecomeMain: Bool { true }
-
-    override func setFrame(_ frame: NSRect, display: Bool) {
-        super.setFrame(frame.offsetBy(dx: 0, dy: top - frame.maxY), display: display)
-        invalidateShadow()
-    }
 
     override func resignKey() {
         super.resignKey()
@@ -70,8 +68,7 @@ final class SearchPanel: NSPanel {
         previousApp = Self.appInFront()
         model.query = ""
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
-        top = screen.maxY - screen.height * 0.12
-        setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: top))
+        setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - screen.height * 0.12))
         alphaValue = 0
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
@@ -91,11 +88,12 @@ final class SearchPanel: NSPanel {
     }
 
     func hide(restoreFocus: Bool) {
+        if isPreviewing { QLPreviewPanel.shared().orderOut(nil) }
         orderOut(nil)
         if restoreFocus { previousApp?.activate() }
     }
 
-    /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, Esc hides. Other modifiers, and keys that
+    /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, ⌘Y previews, Esc hides. Other modifiers, and keys that
     /// finish a word in an input method (Japanese, Chinese…), go to the search field as usual.
     private func handle(_ event: NSEvent) -> NSEvent? {
         guard event.window === self, (firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
@@ -104,9 +102,50 @@ final class SearchPanel: NSPanel {
         case (kVK_DownArrow, []): model.move(1)
         case (kVK_UpArrow, []): model.move(-1)
         case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command]); hide(restoreFocus: false)
+        case (kVK_ANSI_Y, [.command]): isPreviewing ? QLPreviewPanel.shared().orderOut(nil) : QLPreviewPanel.shared().orderFront(nil)
+        case (kVK_Escape, []) where isPreviewing: QLPreviewPanel.shared().orderOut(nil)
         case (kVK_Escape, []): hide(restoreFocus: true)
         default: return event
         }
         return nil
+    }
+
+    // Quick Look, like Finder's ⌘Y. The preview is only brought to the front, not made key, so typing and ↑ ↓ stay here
+    // and the preview follows the selection. Quick Look finds this panel through these methods.
+
+    private var isPreviewing: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
+
+    private func reloadPreview() {
+        if isPreviewing { QLPreviewPanel.shared().reloadData() }
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = self
+        panel.delegate = self
+        panel.level = NSWindow.Level(rawValue: level.rawValue + 1)  // in front of this panel where they overlap
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+        panel.delegate = nil
+    }
+}
+
+extension SearchPanel: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { model.selectedURL == nil ? 0 : 1 }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! { model.selectedURL as NSURL? }
+
+    /// The selected file's icon on screen, so the preview grows out of it, like in Finder.
+    func previewPanel(_ panel: QLPreviewPanel!, sourceFrameOnScreenFor item: QLPreviewItem!) -> NSRect {
+        guard let icon = model.iconFrames[model.selected], let height = contentView?.bounds.height else { return .zero }
+        return convertToScreen(NSRect(x: icon.minX, y: height - icon.maxY, width: icon.width, height: icon.height))
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, transitionImageFor item: QLPreviewItem!,
+                      contentRect: UnsafeMutablePointer<NSRect>!) -> Any! {
+        model.selectedURL.map { NSWorkspace.shared.icon(forFile: $0.path) }
     }
 }

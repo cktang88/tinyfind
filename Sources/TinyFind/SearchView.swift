@@ -2,8 +2,10 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The search bar alone until you type, then it grows to fit the results. The window takes its size.
+/// The search bar alone until you type, then it grows to fit the results.
+/// The window stays as big as the panel can get, so the panel can grow and shrink smoothly inside it.
 struct SearchView: View {
+    static let biggest = CGSize(width: 680 + 80, height: 60 + 1 + listHeight(rows: 9) + 1 + 34 + 80)
     @ObservedObject var model: SearchModel
     @FocusState private var typing: Bool
 
@@ -29,7 +31,9 @@ struct SearchView: View {
         }
         .frame(width: 680)
         .modifier(SystemBackground())
+        .animation(.easeOut(duration: 0.15), value: words.isEmpty ? -1 : min(model.results.count, 9))
         .padding(40)  // room for the system shadow, which the window edge would otherwise cut off
+        .frame(maxHeight: .infinity, alignment: .top)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in typing = true }
     }
 
@@ -55,7 +59,7 @@ struct SearchView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.results.enumerated()), id: \.offset) { index, path in
-                        ResultRow(path: path, words: words, isSelected: index == model.selected)
+                        ResultRow(path: path, words: words, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
                             .id(index)
                             .onContinuousHover { if case .active = $0 { model.hover(index) } }
                             .onTapGesture { model.selected = index; model.open(inFinder: false) }
@@ -63,9 +67,13 @@ struct SearchView: View {
                 }
                 .padding(8)
             }
-            .frame(height: min(CGFloat(model.results.count) * 50 + 14, 9 * 50 + 14))
+            .frame(height: Self.listHeight(rows: min(model.results.count, 9)))
             .onChange(of: model.selected) { _, index in scroller.scrollTo(index) }
         }
+    }
+
+    private static func listHeight(rows: Int) -> CGFloat {
+        CGFloat(rows) * 50 + 14
     }
 
     private var footer: some View {
@@ -87,9 +95,9 @@ private struct SystemBackground: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
+            content.glassEffect(.regular, in: shape)  // draws its own shadow
         } else {
-            content.background(.regularMaterial, in: shape)
+            content.background(.regularMaterial, in: shape).shadow(color: .black.opacity(0.25), radius: 20, y: 8)
         }
     }
 }
@@ -98,6 +106,7 @@ private struct ResultRow: View {
     let path: String
     let words: [String]
     let isSelected: Bool
+    let iconMoved: (CGRect) -> Void  // where the icon is in the window, for Quick Look to grow out of
 
     var body: some View {
         let url = URL(fileURLWithPath: path)
@@ -105,11 +114,12 @@ private struct ResultRow: View {
             Image(nsImage: icon(for: url))
                 .resizable()
                 .frame(width: 32, height: 32)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { iconMoved($0) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(highlighted(url.lastPathComponent))
                     .font(.system(size: 14))
                     .lineLimit(1)
-                Text(highlighted((url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath))
+                Text(highlighted(folderName(of: url)))
                     .font(.system(size: 11))
                     .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
                     .lineLimit(1)
@@ -122,6 +132,13 @@ private struct ResultRow: View {
         .frame(height: 48)
         .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
+    }
+
+    /// Where the file is, the way Finder names it: ~/Documents, or iCloud Drive/Notes.
+    private func folderName(of url: URL) -> String {
+        let folder = url.deletingLastPathComponent().path
+        guard folder.hasPrefix(iCloudDrive) else { return (folder as NSString).abbreviatingWithTildeInPath }
+        return "iCloud Drive" + folder.dropFirst(iCloudDrive.count)
     }
 
     /// Makes each typed word bold where it appears.

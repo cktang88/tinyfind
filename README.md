@@ -20,6 +20,9 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - ✍️ **Typo-proof.** `resmue` finds `Resume.pdf`.
 - 📁 **Folder-aware.** `japan tokyo` finds `Japan Trip/Tokyo skyline.jpg`.
 - 🚀 **Apps first.** Launch apps from the same box.
+- ☁️ **iCloud Drive too**, without downloading anything.
+- 👀 **Quick Look.** <kbd>⌘</kbd> <kbd>Y</kbd> previews the selected file.
+- 🧠 **Learns.** When two results tie, the one you open more goes first.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
 - 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
 - 🔒 **Private.** No network code. No dependencies.
@@ -68,6 +71,7 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move selection |
 | <kbd>Return</kbd> | Open |
 | <kbd>⌘</kbd> <kbd>Return</kbd> | Show in Finder |
+| <kbd>⌘</kbd> <kbd>Y</kbd> | Preview with Quick Look |
 | <kbd>Esc</kbd> | Close |
 
 To use <kbd>⌘</kbd> <kbd>Space</kbd> instead, turn off **Show Spotlight search** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight, then run `defaults write local.tinyfind CommandSpace -bool true` and reopen TinyFind.

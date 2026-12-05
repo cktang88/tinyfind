@@ -3,6 +3,7 @@ import Foundation
 private struct Match {
     let index: Int
     let score: Int
+    let opens: UInt16
     let modified: UInt32
 }
 
@@ -19,9 +20,10 @@ extension FileIndex {
                 let range = (entries.count * chunk / chunks)..<(entries.count * (chunk + 1) / chunks)
                 let words = words(in: text).map(TypedWord.init)
                 let entries = self.entries
+                let opens = self.opens
                 let found = self.text.withUnsafeBufferPointer { text in
                     range.compactMap { i in
-                        score(i, words, entries, text).map { Match(index: i, score: $0, modified: entries[i].modified) }
+                        score(i, words, entries, text).map { Match(index: i, score: $0, opens: opens[Int32(i)] ?? 0, modified: entries[i].modified) }
                     }
                 }
                 bestPerChunk[chunk] = Array(found.sorted(by: ranksHigher).prefix(limit))
@@ -34,9 +36,10 @@ extension FileIndex {
         text.split(whereSeparator: { $0 == " " || $0 == "/" }).map { searchKey(String($0)) }
     }
 
-    /// Higher score first, then the most recently modified, then index order so results never shuffle.
+    /// Higher score first, then the one you opened most, then the most recently modified, then index order so results never shuffle.
     private func ranksHigher(_ a: Match, _ b: Match) -> Bool {
         if a.score != b.score { return a.score > b.score }
+        if a.opens != b.opens { return a.opens > b.opens }
         if a.modified != b.modified { return a.modified > b.modified }
         return a.index < b.index
     }
@@ -78,8 +81,10 @@ extension FileIndex {
         let word = words[firstPlain].bytes
         let first = positions[0]
         if key.elementsEqual(word) || key.starts(with: word + [46]) { score += 3000 }  // "report" or "report.pdf"
-        if entry.isFolder && key.reversed().starts(with: ".app".utf8.reversed()) { score += 4000 }  // apps first, like Spotlight
-        if first == 0 { score += 2000 } else if !isLetter(key[first - 1]) { score += 1000 }
+        let startsWord = first == 0 || !isLetter(key[first - 1])
+        let isApp = entry.isFolder && key.reversed().starts(with: ".app".utf8.reversed())
+        if isApp && startsWord && first < key.count - 4 { score += 4000 }  // apps first, like Spotlight, but not for "a" in ".app"
+        if first == 0 { score += 2000 } else if startsWord { score += 1000 }
         if positions == positions.sorted() { score += 500 }
         return score
     }

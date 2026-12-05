@@ -145,6 +145,8 @@ extension FileIndex {
 
     /// Names, types and modified times in one folder. fstatat reads relative to the open folder, so no path is built.
     private func list(_ path: String, rules: [GitIgnore]) -> [Item] {
+        // Lists iCloud files that are only in the cloud as they are, instead of downloading them.
+        setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
         guard let dir = opendir(path) else { return [] }
         defer { closedir(dir) }
         var items: [Item] = []
