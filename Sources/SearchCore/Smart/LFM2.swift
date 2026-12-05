@@ -4,14 +4,15 @@ import MetalPerformanceShadersGraph
 /// LFM2.5-ColBERT-350M's forward pass on the GPU with MPSGraph, read straight from LiquidAI's own bfloat16 safetensors.
 /// LFM2 with bidirectional attention and a centered short conv (as in the repo's modeling_lfm2_bidirectional.py),
 /// then the 1024 -> 128 projection and L2 normalization. Weights stay bfloat16 and the math runs in float32.
-/// Lengths are padded up to a multiple of 64 so a few compiled graphs serve every text; padded positions are left out.
+/// Texts are padded to 64 or 512 tokens so two compiled graphs serve every text; padded positions are left out.
 final class LFM2 {
-    private static let heads = 16, keyHeads = 8, headSize = 64, width = 1024, lengthStep = 64
+    private static let heads = 16, keyHeads = 8, headSize = 64, width = 1024
+    private static let lengths = [64, 512]  // each length compiles a graph that keeps its own working memory, a few hundred MB
 
     private let device: MTLDevice
     private let queue: MTLCommandQueue
-    private let weights: [String: MPSGraphTensorData]
-    private let shapes: [String: [Int]]
+    private let files: [(mapped: Data, tensor: MPSGraphTensorData)]  // each file as one flat bfloat16 tensor, read in place
+    private let locations: [String: (file: Int, start: Int, shape: [Int])]  // start counts bfloat16 values
     private let attentionLayers: [Bool]
     private var graphs: [Int: Graph] = [:]
     private let lock = NSLock()  // one forward pass at a time: the GPU is busy anyway
@@ -19,25 +20,25 @@ final class LFM2 {
     private struct Graph {
         let graph: MPSGraph
         let ids, attended, valid, cos, sin, output: MPSGraphTensor
-        let weights: [String: MPSGraphTensor]
+        let files: [MPSGraphTensor]
     }
 
     init(model: URL, dense: URL) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue()
         else { throw ModelError.unexpected("This Mac has no GPU for LFM2.5-ColBERT") }
         (self.device, self.queue) = (device, queue)
-        var weights: [String: MPSGraphTensorData] = [:], shapes: [String: [Int]] = [:]
-        for (file, prefix) in [(model, ""), (dense, "dense.")] {
+        var files: [(Data, MPSGraphTensorData)] = [], locations: [String: (Int, Int, [Int])] = [:]
+        for (index, (file, prefix)) in [(model, ""), (dense, "dense.")].enumerated() {
             let data = try Data(contentsOf: file, options: .alwaysMapped)
             for (name, tensor) in try Safetensors.tensors(in: data) {
-                guard tensor.dtype == "BF16", tensor.range.count == tensor.shape.reduce(2, *)
+                guard tensor.dtype == "BF16", tensor.range.count == tensor.shape.reduce(2, *), tensor.range.lowerBound % 2 == 0
                 else { throw ModelError.unexpected("\(name) is not a bfloat16 tensor") }
-                let buffer = data[tensor.range].withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }!
-                weights[prefix + name] = MPSGraphTensorData(buffer, shape: tensor.shape.map { NSNumber(value: $0) }, dataType: .bFloat16)
-                shapes[prefix + name] = tensor.shape
+                locations[prefix + name] = (index, tensor.range.lowerBound / 2, tensor.shape)
             }
+            files.append((data, MPSGraphTensorData(try Self.buffer(over: data, device: device), shape: [NSNumber(value: data.count / 2)], dataType: .bFloat16)))
         }
-        (self.weights, self.shapes) = (weights, shapes)
+        (self.files, self.locations) = (files, locations)
+        let shapes = locations.mapValues(\.2)
         attentionLayers = (0..<16).map { shapes["layers.\($0).self_attn.q_proj.weight"] != nil }
         guard shapes["embed_tokens.weight"]?.last == Self.width, shapes["dense.linear.weight"] == [128, Self.width],
               (0..<16).allSatisfy({ shapes["layers.\($0).ffn_norm.weight"] != nil })
@@ -47,7 +48,7 @@ final class LFM2 {
     /// One unit vector per token. `attended` marks the tokens other tokens may look at; every token still gets a vector.
     func vectors(_ ids: [Int], _ attended: [Int32]) throws -> [[Float]] {
         let count = ids.count
-        let length = (count + Self.lengthStep - 1) / Self.lengthStep * Self.lengthStep
+        let length = Self.lengths.first { $0 >= count } ?? count
         lock.lock()
         defer { lock.unlock() }
         let graph = graphs[length] ?? makeGraph(length: length)
@@ -59,12 +60,24 @@ final class LFM2 {
         var feeds = [graph.ids: data(padded, [1, length], .int32), graph.attended: data(keyMask, [1, 1, 1, length], .float32),
                      graph.valid: data(valid, [length, 1], .float32), graph.cos: data(cos, [1, length, Self.headSize], .float32),
                      graph.sin: data(sin, [1, length, Self.headSize], .float32)]
-        for (name, tensor) in graph.weights { feeds[tensor] = weights[name] }
+        for (tensor, file) in zip(graph.files, files) { feeds[tensor] = file.tensor }
         guard let output = graph.graph.run(with: queue, feeds: feeds, targetTensors: [graph.output], targetOperations: nil)[graph.output]
         else { throw ModelError.unexpected("LFM2.5-ColBERT gave no vectors") }
         var floats = [Float](repeating: 0, count: length * 128)
         floats.withUnsafeMutableBytes { output.mpsndarray().readBytes($0.baseAddress!, strideBytes: nil) }
         return (0..<count).map { Array(floats[$0 * 128..<($0 + 1) * 128]) }
+    }
+
+    /// The mapped file itself when it starts on a page, as mapped files do, so the weights are not copied into memory.
+    private static func buffer(over data: Data, device: MTLDevice) throws -> MTLBuffer {
+        let page = Int(getpagesize())
+        let buffer = data.withUnsafeBytes { bytes -> MTLBuffer? in
+            guard Int(bitPattern: bytes.baseAddress) % page == 0 else { return device.makeBuffer(bytes: bytes.baseAddress!, length: bytes.count) }
+            return device.makeBuffer(bytesNoCopy: UnsafeMutableRawPointer(mutating: bytes.baseAddress!),
+                                     length: (bytes.count + page - 1) / page * page, options: .storageModeShared, deallocator: nil)
+        }
+        guard let buffer else { throw ModelError.unexpected("No GPU memory for LFM2.5-ColBERT") }
+        return buffer
     }
 
     private func data<T>(_ values: [T], _ shape: [Int], _ type: MPSDataType) -> MPSGraphTensorData {
@@ -82,12 +95,13 @@ final class LFM2 {
 
     private func makeGraph(length: Int) -> Graph {
         let g = MPSGraph()
-        var inputs: [String: MPSGraphTensor] = [:]
-        func weight(_ name: String) -> MPSGraphTensor {
-            let tensor = inputs[name] ?? g.placeholder(shape: shapes[name]!.map { NSNumber(value: $0) }, dataType: .bFloat16, name: name)
-            inputs[name] = tensor
-            return g.cast(tensor, to: .float32, name: nil)
+        let fileTensors = files.map { g.placeholder(shape: $0.tensor.shape, dataType: .bFloat16, name: nil) }
+        func bfloat16(_ name: String) -> MPSGraphTensor {
+            let (file, start, shape) = locations[name]!
+            let values = g.sliceTensor(fileTensors[file], dimension: 0, start: start, length: shape.reduce(1, *), name: nil)
+            return g.reshape(values, shape: shape.map { NSNumber(value: $0) }, name: nil)
         }
+        func weight(_ name: String) -> MPSGraphTensor { g.cast(bfloat16(name), to: .float32, name: nil) }
         func number(_ value: Double) -> MPSGraphTensor { g.constant(value, dataType: .float32) }
         func linear(_ x: MPSGraphTensor, _ name: String) -> MPSGraphTensor {
             g.matrixMultiplication(primary: x, secondary: g.transposeTensor(weight(name), dimension: 0, withDimension: 1, name: nil), name: nil)
@@ -143,9 +157,7 @@ final class LFM2 {
             return linear(g.multiplication(c, y, name: nil), p + "out_proj.weight")
         }
 
-        let table = inputs["embed_tokens.weight"] ?? g.placeholder(shape: shapes["embed_tokens.weight"]!.map { NSNumber(value: $0) }, dataType: .bFloat16, name: nil)
-        inputs["embed_tokens.weight"] = table
-        var x = g.cast(g.gather(withUpdatesTensor: table, indicesTensor: g.reshape(ids, shape: [NSNumber(value: length)], name: nil),
+        var x = g.cast(g.gather(withUpdatesTensor: bfloat16("embed_tokens.weight"), indicesTensor: g.reshape(ids, shape: [NSNumber(value: length)], name: nil),
                                 axis: 0, batchDimensions: 0, name: nil), to: .float32, name: nil)
         for layer in 0..<16 {
             let p = "layers.\(layer)."
@@ -159,6 +171,6 @@ final class LFM2 {
         let projected = linear(rmsNorm(x, "embedding_norm.weight"), "dense.linear.weight")
         let norm = g.squareRoot(with: g.reductionSum(with: g.square(with: projected, name: nil), axes: [-1], name: nil), name: nil)
         let output = g.division(projected, g.maximum(norm, number(1e-12), name: nil), name: nil)
-        return Graph(graph: g, ids: ids, attended: attended, valid: valid, cos: cos, sin: sin, output: output, weights: inputs)
+        return Graph(graph: g, ids: ids, attended: attended, valid: valid, cos: cos, sin: sin, output: output, files: fileTensors)
     }
 }
