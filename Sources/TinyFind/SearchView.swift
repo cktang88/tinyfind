@@ -63,7 +63,7 @@ struct SearchView: View {
                             .id(index)
                             .onContinuousHover { if case .active = $0 { model.hover(index) } }
                             .onTapGesture { model.selected = index; model.open(inFinder: false) }
-                            .onDrag { NSItemProvider(object: URL(fileURLWithPath: path) as NSURL) }
+                            .gesture(DragGesture(minimumDistance: 4).onChanged { _ in FileDrag.start(path) })
                     }
                 }
                 .padding(8)
