@@ -2,6 +2,7 @@ import Accelerate
 import Foundation
 
 /// File summaries on disk, so files are read again only when they change. Same pattern as the saved index.
+/// Name words are not saved: they come from the path again.
 /// Layout: format (8 bytes), vector length (8), count (8), each modified time (8 each), each word count (4 each),
 /// each path length (4 each), then every word (8 each), every vector as 16-bit floats, then the paths.
 private let format: UInt64 = 1
@@ -48,6 +49,7 @@ public enum SavedSummaries {
                 let words = (0..<wordCounts[i]).map { raw.loadUnaligned(fromByteOffset: wordAt + $0 * 8, as: UInt64.self) }
                 let path = String(decoding: raw[pathAt..<pathAt + pathLengths[i]], as: UTF8.self)
                 summaries[path] = FileSummary(modified: Date(timeIntervalSince1970: modified), inRepo: false, words: words,
+                                              nameWords: stems(in: (path as NSString).lastPathComponent),
                                               vector: Array(vectors[i * dimension..<(i + 1) * dimension]))
                 wordAt += wordCounts[i] * 8
                 pathAt += pathLengths[i]
