@@ -119,7 +119,7 @@ case "readtime":
     smart.load(from: saved)
     let files = index.files(home: home)
     _ = smart.search("paper that mentions bitter lesson", among: files)
-    print("first described search \(hadSaved ? "with" : "without") saved summaries: \(seconds(since: start)) for \(files.count) files")
+    print("first described search \(hadSaved ? "with" : "without") saved summaries: \(seconds(since: start)) for \(files.count) files, \(files.filter { !$0.inRepo }.count) outside repos")
     start = Date()
     smart.save(to: saved)
     let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? Int) ?? 0
