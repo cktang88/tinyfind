@@ -81,7 +81,7 @@ struct SearchView: View {
 
     private var footer: some View {
         HStack(spacing: 16) {
-            Text(model.status)
+            Text(model.isReadingFiles ? "Reading files…" : model.status)  // the rows above are from the last search until reading ends
             Spacer()
             KeyHint(key: "↩", label: "Open")
             KeyHint(key: "⌘↩", label: "Show in Finder")

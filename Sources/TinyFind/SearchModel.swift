@@ -13,6 +13,7 @@ final class SearchModel: ObservableObject {
     private let index: LiveIndex
     var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
+    private var isDescribing = false  // whether the latest search is a described one; the same text can be either if the setting changes
 
     init(root: String, otherRoots: [String]) {
         let savedFile = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -31,7 +32,9 @@ final class SearchModel: ObservableObject {
 
     func search() {
         let text = query
-        if let description = SmartSearchSetting.description(in: text) {
+        let description = SmartSearchSetting.description(in: text)
+        isDescribing = description != nil
+        if let description {
             isReadingFiles = true
             index.smartSearch(description) { [weak self] found in
                 guard let self, text == self.query else { return }  // a newer search is on its way
@@ -39,9 +42,9 @@ final class SearchModel: ObservableObject {
                 self.show(found.map(\.path), snippets: found.reduce(into: [:]) { $0[$1.path] = $1.snippet })
             }
         } else {
-            isReadingFiles = false
+            if isReadingFiles { isReadingFiles = false }  // set only on change, so a plain search publishes as it did before
             index.search(text) { [weak self] results in
-                guard let self, text == self.query else { return }
+                guard let self, text == self.query, !self.isDescribing else { return }
                 self.show(results, snippets: [:])
             }
         }
