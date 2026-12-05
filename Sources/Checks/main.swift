@@ -203,6 +203,18 @@ waitForLiveIndex()
 let afterKill = FileIndex(root: root + "/Documents", otherRoots: [apps])
 check(afterKill.load(from: liveFile) && afterKill.search("ch").first == apps + "/Google Chrome.app", "an open is saved right away, so a killed app still remembers it")
 
+let cursorFile = URL(fileURLWithPath: root + "/cursor.bin")
+let cursorIndex = FileIndex(root: root + "/Documents")
+cursorIndex.rebuild()
+let startID = cursorIndex.eventID
+cursorIndex.apply(FolderWatcher.Changes(folders: [], foldersToRescan: [root + "/Documents"], lastEventID: startID + 100))
+cursorIndex.apply(FolderWatcher.Changes(folders: [], lastEventID: startID + 200))
+cursorIndex.save(to: cursorFile)
+let afterCursorSave = FileIndex(root: root + "/Documents")
+check(afterCursorSave.load(from: cursorFile) && afterCursorSave.eventID == startID, "a save while lost changes wait for their rescan keeps the old event id, so the next start replays them")
+cursorIndex.refreshChangedFolders(under: [root + "/Documents"])
+check(cursorIndex.eventID == startID + 200, "the event id moves on once the lost changes are rescanned")
+
 // Described search's first pass.
 check(stems(in: "tires") == stems(in: "tire") && stems(in: "studies") == stems(in: "study"), "plural words meet their singular")
 check(stems(in: "the file about a doc").isEmpty, "filler and short words are not searched")

@@ -130,6 +130,7 @@ public final class LiveIndex {
         let wait = min(2, max(0, 60 - Date().timeIntervalSince(firstDrop)))
         let work = DispatchWorkItem(qos: .utility, flags: .enforceQoS) { [self] in
             index.refreshChangedFolders(under: Array(catchUpPaths))
+            index.save(to: savedFile)
             catchUpPaths = []
             firstDropTime = nil
             reportUpdate()

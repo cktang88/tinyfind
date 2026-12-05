@@ -106,6 +106,8 @@ extension FileIndex {
             }
         }
         refresh(Array(changedPerChunk.joined()))
+        missesChanges = false
+        eventID = max(eventID, appliedEventID)
     }
 
     /// The .gitignore rules for a folder's contents: its own plus every parent's up to the root.
