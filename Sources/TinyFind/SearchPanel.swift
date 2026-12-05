@@ -66,7 +66,9 @@ final class SearchPanel: NSPanel {
 
     func show() {
         previousApp = Self.appInFront()
-        model.query = ""
+        var noAnimation = Transaction()
+        noAnimation.disablesAnimations = true  // or the last results shrink away while the panel fades in
+        withTransaction(noAnimation) { model.query = "" }
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - screen.height * 0.12))
         alphaValue = 0
