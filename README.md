@@ -79,11 +79,38 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 
 To use <kbd>⌥</kbd> <kbd>Space</kbd> instead, run `defaults write local.tinyfind CommandSpace -bool false`, then quit and reopen TinyFind.
 
+## 🔮 Described search (opt-in)
+
+Remember what a file says but not its name? Get the small blink-8M model (31 MB, from Hugging Face) and turn on described search:
+
+```sh
+scripts/get-models.sh
+defaults write local.tinyfind SmartSearch -bool true
+```
+
+Then start a search with <kbd>?</kbd> and describe the file:
+
+```
+?paper that mentions bitter lesson
+```
+
+TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning.
+
+For better ranking, also convert LiquidAI's LFM2.5-ColBERT-350M to Core ML (downloads about 700 MB, needs [uv](https://docs.astral.sh/uv/)):
+
+```sh
+uv run --with torch --with transformers --with coremltools --with safetensors scripts/convert-colbert.py
+```
+
+TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
+
 ## 🛠️ Development
 
 ```sh
 swift build -c release && .build/release/fscheck   # run checks
 .build/release/fsbench readme                      # measure speed and memory
+.build/release/fseval firstpass ~/Library/Application\ Support/TinyFind/models dump.json queries.json  # described search eval
+.build/release/fseval profile ~/Library/Application\ Support/TinyFind/models  # where a described search spends its time
 ```
 
 ## 📄 License

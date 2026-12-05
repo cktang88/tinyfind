@@ -189,7 +189,7 @@ check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved inde
 
 // The running app keeps its index in a LiveIndex. An open must reach the saved file without a clean quit.
 let liveFile = URL(fileURLWithPath: root + "/live.bin")
-let live = LiveIndex(root: root + "/Documents", otherRoots: [apps], savedFile: liveFile)
+let live = LiveIndex(root: root + "/Documents", otherRoots: [apps], savedFile: liveFile, modelFolder: URL(fileURLWithPath: root + "/no-models"))
 func waitForLiveIndex() {  // a search runs after everything queued before it
     var searched = false
     live.search("ch") { _ in searched = true }
@@ -202,5 +202,150 @@ live.recordOpen(apps + "/Google Chrome.app")
 waitForLiveIndex()
 let afterKill = FileIndex(root: root + "/Documents", otherRoots: [apps])
 check(afterKill.load(from: liveFile) && afterKill.search("ch").first == apps + "/Google Chrome.app", "an open is saved right away, so a killed app still remembers it")
+
+// Described search's first pass.
+check(stems(in: "tires") == stems(in: "tire") && stems(in: "studies") == stems(in: "study"), "plural words meet their singular")
+check(stems(in: "the file about a doc").isEmpty, "filler and short words are not searched")
+check(fused([[1, 2, 3], [3, 4]]) == [3, 1, 2, 4], "fusion favors files in both lists, then keeps first-seen order on ties")
+let older = Date(timeIntervalSince1970: 1_000_000), newer = Date(timeIntervalSince1970: 2_000_000)
+let inRepo = FileSummary(modified: newer, inRepo: true, words: stems(in: "budget tracker"), vector: [1, 0])
+let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.6, 0.8])
+check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
+check(FirstPass.rankBySimilarity([1, 0], [inRepo, outside]) == [1], "files in git repos are left out of the similarity list")
+let common = FileSummary(modified: newer, inRepo: false, words: stems(in: "receipt new"), vector: [])
+let rare = FileSummary(modified: older, inRepo: false, words: stems(in: "tire"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "receipt for new tires")), [common, common, common, rare]).first == 3,
+      "a rare shared word beats two common ones")
+let inBody = FileSummary(modified: newer, inRepo: false, words: stems(in: "notes resume"), nameWords: stems(in: "notes"), vector: [])
+let inName = FileSummary(modified: older, inRepo: false, words: stems(in: "maria resume"), nameWords: stems(in: "resume"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "resume")), [inBody, inName, common]) == [1, 0], "a word in the file name beats the same word in the text")
+
+make("repos/real/.git/HEAD")
+make("repos/real/notes.txt")
+make("repos/plain/notes.txt")
+make("repos/worktree/notes.txt")
+let repoIndex = FileIndex(root: root + "/repos")
+repoIndex.rebuild()
+make("repos/worktree/.git", "gitdir: elsewhere")  // the crawl skips a folder holding a .git file, so it is added after
+let repoFlags = Dictionary(uniqueKeysWithValues: repoIndex.files(home: root + "/repos").map { ($0.path, $0.inRepo) })
+check(repoFlags == [root + "/repos/real/notes.txt": true, root + "/repos/plain/notes.txt": false, root + "/repos/worktree/notes.txt": true],
+      "files below a .git folder or a .git file (worktree, submodule) count as in a repo")
+
+make("code/main.py", "total = sum(budget)")
+make("code/photo.png", "budget")
+check(FileTextReader().text(at: root + "/code/main.py", maxCharacters: 100) == "total = sum(budget)", "code files are read as text")
+check(FileTextReader().text(at: root + "/code/photo.png", maxCharacters: 100) == nil, "images are not read")
+
+let summariesFile = URL(fileURLWithPath: root + "/summaries.bin")
+let summaries = [
+    "/x/a.txt": FileSummary(modified: older, inRepo: false, words: stems(in: "budget report"), nameWords: stems(in: "a.txt"), vector: [0.5, -0.25]),
+    "/x/é.txt": FileSummary(modified: newer, inRepo: false, words: [], nameWords: stems(in: "é.txt"), vector: [1, 0]),
+    "/x/repo/main.py": FileSummary(modified: newer, inRepo: true, words: stems(in: "main"), vector: []),
+]
+SavedSummaries.save(summaries, dimension: 2, to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == summaries.filter { !$0.value.inRepo },
+      "summaries of files outside repos load back as saved")
+check(SavedSummaries.load(from: summariesFile, dimension: 3) == nil, "summaries saved for another model are not used")
+let savedSummaries = try! Data(contentsOf: summariesFile)
+try! savedSummaries.dropLast().write(to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a cut-short summaries file is not used")
+var oldFormat = savedSummaries
+oldFormat[0] = 0
+try! oldFormat.write(to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a summaries file in an older format is not used")
+
+let blinkFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TinyFind/models/blink-8M")
+if let blink = try? StaticEmbedding(folder: blinkFolder) {
+    // Token ids and similarities from Python model2vec 0.10.0 (StaticModel.encode), with unknown tokens removed.
+    let expectedIDs: [String: [Int]] = [
+        "Café résumé naïve": [16439, 13063, 15564],
+        "hello[UNK]world": [7102, 2297],
+        "中文字符 test": [696, 839, 789, 2273],
+        "ﬁ ligature Ⅻ": [969, 24441, 18475, 1656],
+        "tab\there\u{0}\u{200B}zero": [5641, 2242, 21126],
+        "Σίσυφος ΟΔΟΣ": [167, 1047, 1078, 1051, 1365, 1050, 1155, 163, 1185, 1050, 1078],
+    ]
+    check(expectedIDs.allSatisfy { blink.tokenIDs(for: $0.key) == $0.value }, "blink-8M tokens match the Python tokenizer")
+    let cosine = { (a: String, b: String) in zip(blink.vector(for: a), blink.vector(for: b)).reduce(Float(0)) { $0 + $1.0 * $1.1 } }
+    check(abs(cosine("Café résumé naïve", "resume best fitting a backend role") - 0.31048) < 0.0001
+          && abs(cosine("resume best fitting a backend role", "Documents/Resume_final_v3.pdf\nMaria Lopez, CPhT") - 0.23775) < 0.0001,
+          "blink-8M similarities match Python")
+
+    make("notes/a.txt", "budget")
+    make("notes/b.txt", "garden")
+    let (a, b) = (root + "/notes/a.txt", root + "/notes/b.txt")
+    let firstRun = try! SmartSearch(modelFolder: blinkFolder.deletingLastPathComponent(), home: root)
+    firstRun.load(from: summariesFile)
+    _ = firstRun.search("budget", among: [(a, older, false), (b, older, false)])
+    firstRun.save(to: summariesFile)
+    check(SavedSummaries.load(from: summariesFile, dimension: blink.dimension)?.keys.sorted() == [a, b],
+          "described search saves what it read, even after finding an unusable file")
+    let secondRun = try! SmartSearch(modelFolder: blinkFolder.deletingLastPathComponent(), home: root)
+    secondRun.load(from: summariesFile)
+    _ = secondRun.search("budget", among: [(a, newer, false)])
+    secondRun.save(to: summariesFile)
+    let afterChange = SavedSummaries.load(from: summariesFile, dimension: blink.dimension)
+    check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer, "a changed file is read again and a deleted one is dropped")
+} else {
+    print("skip blink-8M checks: no model in \(blinkFolder.path) (run scripts/get-models.sh)")
+}
+
+let today = ISO8601DateFormatter().date(from: "2026-12-04T12:00:00Z")!
+let daysAgo = { (days: Double) in today.addingTimeInterval(-days * 86_400) }
+let edited = [daysAgo(1), daysAgo(6), daysAgo(400), daysAgo(30), daysAgo(2), daysAgo(3)]
+let texts = ["", "", "", "Tax year 2025", "", ""]
+let reorder = { (description: String) in
+    DateRule(description, today: today)?.reorder(Array(edited.indices), modified: { edited[$0] }, text: { texts[$0] })
+}
+check(reorder("notes from last week") == [1, 0, 2, 3, 4, 5], "last week puts files edited 4 to 14 days ago first")
+check(reorder("taxes 2025") == [2, 3, 0, 1, 4, 5], "a year matches the edit year or the text")
+check(reorder("latest resume") == [0, 4, 1, 3, 2, 5], "latest sorts only the top 5 newest first")
+check(reorder("resume for a backend role") == nil, "no date words, no date rule")
+
+let halfOnes = [UInt16](repeating: 0x3C00, count: 128)  // 1.0 as a 16-bit float
+let encoded = [
+    "/x/a.txt": EncodedDocument(modified: older, used: older, text: "Tax year 2025", vectors: halfOnes),
+    "/x/b.txt": EncodedDocument(modified: newer, used: newer, text: "", vectors: halfOnes + halfOnes),
+]
+let documentsFile = URL(fileURLWithPath: root + "/colbert.bin")
+SavedDocuments.save(encoded, to: documentsFile)
+check(SavedDocuments.load(from: documentsFile) == encoded, "LFM2.5 document vectors load back as saved")
+let savedDocuments = try! Data(contentsOf: documentsFile)
+try! savedDocuments.dropLast().write(to: documentsFile)
+check(SavedDocuments.load(from: documentsFile) == nil, "a cut-short document vectors file is not used")
+var otherTextLength = savedDocuments
+otherTextLength[8] ^= 1
+try! otherTextLength.write(to: documentsFile)
+check(SavedDocuments.load(from: documentsFile) == nil, "document vectors encoded from a different length of text are not used")
+check(SecondPass.withinCap(encoded, maxDocuments: 1).keys.sorted() == ["/x/b.txt"]
+      && SecondPass.withinCap(encoded, maxBytes: 600).keys.sorted() == ["/x/b.txt"]
+      && SecondPass.withinCap(encoded).count == 2, "the least recently used document vectors are dropped past the cap")
+
+let colbertFolder = blinkFolder.deletingLastPathComponent().appendingPathComponent("lfm2.5-colbert")
+if let colbert = try? ColBERT(folder: colbertFolder) {
+    // From the model's tokenizer.json via Hugging Face tokenizers 0.23.3, and sentence-transformers 6.3 in float32.
+    check(colbert.tokenIDs(for: "Hello, world! it's 12345 café  \n\n  x") == [36309, 521, 2031, 510, 936, 1090, 730, 10293, 2637, 35499, 767, 509, 730, 3053]
+          && colbert.tokenIDs(for: "#   python run") == [512, 861, 64014, 2685], "LFM2.5 tokens match the Python tokenizer, added tokens included")
+    let score = ColBERT.maxSim(try! colbert.queryVectors("paper that mentions bitter lesson"),
+                               try! colbert.documentVectors("Documents/x.pdf (edited 2026-01-02)\nThe bitter lesson, by Rich Sutton. Hello, world!"))
+    check(abs(score - 27.7438) < 0.05, "LFM2.5-ColBERT MaxSim matches Python")
+
+    let (a, b) = (root + "/notes/a.txt", root + "/notes/b.txt")
+    let candidate = { (path: String, modified: Date) in Candidate(path: path, label: path, modified: modified) { "budget" } }
+    let firstRun = SecondPass(colbert: colbert)
+    _ = try! firstRun.order("budget", [candidate(a, older), candidate(b, older)])
+    firstRun.save(to: documentsFile)
+    check(SavedDocuments.load(from: documentsFile)?.keys.sorted() == [a, b], "LFM2.5 document vectors are saved after a search")
+    try! FileManager.default.removeItem(atPath: b)
+    let secondRun = SecondPass(colbert: colbert)
+    secondRun.load(from: documentsFile)
+    _ = try! secondRun.order("budget", [candidate(a, newer)])
+    secondRun.save(to: documentsFile)
+    let afterChange = SavedDocuments.load(from: documentsFile)
+    check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer,
+          "a changed file is encoded again and a deleted one is dropped from the saved vectors")
+} else {
+    print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (run scripts/convert-colbert.py)")
+}
 
 exit(failures == 0 ? 0 : 1)

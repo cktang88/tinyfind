@@ -9,8 +9,9 @@ struct SearchView: View {
     @ObservedObject var model: SearchModel
     @FocusState private var typing: Bool
 
+    /// The typed words. A described search's "?" is not a word.
     private var words: [String] {
-        model.query.split(whereSeparator: { $0 == " " || $0 == "/" }).map(String.init)
+        (SmartSearchSetting.description(in: model.query) ?? model.query).split(whereSeparator: { $0 == " " || $0 == "/" }).map(String.init)
     }
 
     var body: some View {
@@ -19,7 +20,7 @@ struct SearchView: View {
             if !words.isEmpty {
                 Divider()
                 if model.results.isEmpty {
-                    Text("No matches")
+                    Text(model.notice ?? "No matches")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 64)
                 } else {
@@ -42,7 +43,7 @@ struct SearchView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.secondary)
-            TextField("Search files", text: $model.query)
+            TextField(SmartSearchSetting.isOn ? "Search files, or ? to describe one" : "Search files", text: $model.query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 24, weight: .light))
                 .focused($typing)
@@ -79,7 +80,7 @@ struct SearchView: View {
 
     private var footer: some View {
         HStack(spacing: 16) {
-            Text(model.status)
+            Text(model.notice ?? model.status)  // the rows are from the last search until reading ends
             Spacer()
             KeyHint(key: "↩", label: "Open")
             KeyHint(key: "⌘↩", label: "Show in Finder")
