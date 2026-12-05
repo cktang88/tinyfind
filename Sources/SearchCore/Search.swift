@@ -60,20 +60,15 @@ extension FileIndex {
         guard nameCosts.contains(where: { $0 != nil }) else { return nil }  // checked before any slower folder walk
 
         var score = -key.count - 10 * Int(entry.depth)
-        var anyInName = false
-        for (w, nameCost) in nameCosts.enumerated() {
-            if nameCost == 0 {
-                anyInName = true
-            } else if folderAbove(entry, holds: words[w].bytes, entries, text) {
+        for (w, nameCost) in nameCosts.enumerated() where nameCost != 0 {
+            if folderAbove(entry, holds: words[w].bytes, entries, text) {
                 score -= 1000
             } else if let nameCost {
                 score -= nameCost
-                anyInName = true
             } else {
                 return nil
             }
         }
-        guard anyInName else { return nil }
 
         let plain = words.indices.filter { nameCosts[$0] == 0 }
         guard let firstPlain = plain.first else { return score }
