@@ -59,7 +59,7 @@ struct SearchView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     ForEach(Array(model.results.enumerated()), id: \.offset) { index, path in
-                        ResultRow(path: path, words: words, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
+                        ResultRow(path: path, dates: model.dates[path], words: words, isSelected: index == model.selected) { model.iconFrames[index] = $0 }
                             .id(index)
                             .onContinuousHover { if case .active = $0 { model.hover(index) } }
                             .onTapGesture { model.selected = index; model.open(inFinder: false) }
@@ -105,6 +105,7 @@ private struct SystemBackground: ViewModifier {
 
 private struct ResultRow: View {
     let path: String
+    let dates: FileDates?
     let words: [String]
     let isSelected: Bool
     let iconMoved: (CGRect) -> Void  // where the icon is in the window, for Quick Look to grow out of
@@ -122,17 +123,36 @@ private struct ResultRow: View {
                     .lineLimit(1)
                 Text(highlighted(folderName(of: url)))
                     .font(.system(size: 11))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                if let created = dates?.created {
+                    Text("Created \(created.formatted(date: .abbreviated, time: .omitted))")
+                }
+                if let edited = dates?.edited {
+                    Text("Edited \(editedText(edited))")
+                }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(secondary)
         }
         .foregroundStyle(isSelected ? .white : .primary)
         .padding(.horizontal, 10)
         .frame(height: 48)
         .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
+    }
+
+    /// "5 minutes ago" for the last week, a date before that, since "last year" says too little.
+    private func editedText(_ date: Date) -> String {
+        date.timeIntervalSinceNow > -7 * 24 * 3600 ? date.formatted(.relative(presentation: .named)) : date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    private var secondary: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary)
     }
 
     /// Where the file is, the way Finder names it: ~/Documents, or iCloud Drive/Notes.
