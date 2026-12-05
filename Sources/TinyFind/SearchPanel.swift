@@ -102,7 +102,7 @@ final class SearchPanel: NSPanel {
         case (kVK_DownArrow, []): model.move(1)
         case (kVK_UpArrow, []): model.move(-1)
         case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command]); hide(restoreFocus: false)
-        case (kVK_ANSI_Y, [.command]): isPreviewing ? QLPreviewPanel.shared().orderOut(nil) : QLPreviewPanel.shared().orderFront(nil)
+        case (kVK_ANSI_Y, [.command]): togglePreview()
         case (kVK_Escape, []) where isPreviewing: QLPreviewPanel.shared().orderOut(nil)
         case (kVK_Escape, []): hide(restoreFocus: true)
         default: return event
@@ -114,6 +114,16 @@ final class SearchPanel: NSPanel {
     // and the preview follows the selection. Quick Look finds this panel through these methods.
 
     private var isPreviewing: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
+
+    /// Plain `orderFront` makes the preview key, and this panel hides as soon as it is not key.
+    private func togglePreview() {
+        let preview = QLPreviewPanel.shared()!
+        if isPreviewing { return preview.orderOut(nil) }
+        preview.dataSource = self
+        preview.delegate = self
+        preview.orderFrontRegardless()
+        preview.reloadData()
+    }
 
     private func reloadPreview() {
         if isPreviewing { QLPreviewPanel.shared().reloadData() }
