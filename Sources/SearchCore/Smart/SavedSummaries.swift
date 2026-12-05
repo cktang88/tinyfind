@@ -55,31 +55,32 @@ public enum SavedSummaries {
             return summaries
         }
     }
+}
 
-    private static func halfFloats(_ floats: [Float]) -> [UInt16] {
-        var halves = [UInt16](repeating: 0, count: floats.count)
-        convert(floats, into: &halves, with: vImageConvert_PlanarFtoPlanar16F)
-        return halves
-    }
+/// 16-bit floats, so saved vectors take half the space. Fine for unit vectors compared by dot product.
+func halfFloats(_ floats: [Float]) -> [UInt16] {
+    var halves = [UInt16](repeating: 0, count: floats.count)
+    convert(floats, into: &halves, with: vImageConvert_PlanarFtoPlanar16F)
+    return halves
+}
 
-    private static func floats(fromHalves halves: [UInt16]) -> [Float] {
-        var floats = [Float](repeating: 0, count: halves.count)
-        convert(halves, into: &floats, with: vImageConvert_Planar16FtoPlanarF)
-        return floats
-    }
+func floats(fromHalves halves: [UInt16]) -> [Float] {
+    var floats = [Float](repeating: 0, count: halves.count)
+    convert(halves, into: &floats, with: vImageConvert_Planar16FtoPlanarF)
+    return floats
+}
 
-    /// Runs a vImage conversion over all values as one row.
-    private static func convert<A, B>(_ values: [A], into result: inout [B],
-                                      with conversion: (UnsafePointer<vImage_Buffer>, UnsafePointer<vImage_Buffer>, vImage_Flags) -> vImage_Error) {
-        guard !values.isEmpty else { return }
-        let count = vImagePixelCount(values.count)
-        var values = values
-        values.withUnsafeMutableBytes { source in
-            result.withUnsafeMutableBytes { target in
-                var from = vImage_Buffer(data: source.baseAddress, height: 1, width: count, rowBytes: source.count)
-                var to = vImage_Buffer(data: target.baseAddress, height: 1, width: count, rowBytes: target.count)
-                _ = conversion(&from, &to, 0)
-            }
+/// Runs a vImage conversion over all values as one row.
+private func convert<A, B>(_ values: [A], into result: inout [B],
+                              with conversion: (UnsafePointer<vImage_Buffer>, UnsafePointer<vImage_Buffer>, vImage_Flags) -> vImage_Error) {
+    guard !values.isEmpty else { return }
+    let count = vImagePixelCount(values.count)
+    var values = values
+    values.withUnsafeMutableBytes { source in
+        result.withUnsafeMutableBytes { target in
+            var from = vImage_Buffer(data: source.baseAddress, height: 1, width: count, rowBytes: source.count)
+            var to = vImage_Buffer(data: target.baseAddress, height: 1, width: count, rowBytes: target.count)
+            _ = conversion(&from, &to, 0)
         }
     }
 }

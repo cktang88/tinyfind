@@ -159,14 +159,18 @@ case "readtime":
     let hadSaved = FileManager.default.fileExists(atPath: saved.path)
     var start = Date()
     let smart = try SmartSearch(modelFolder: modelFolder, home: home)
+    print("models loaded in \(seconds(since: start))")
     smart.load(from: saved)
     let files = index.files(home: home)
     _ = smart.search("paper that mentions bitter lesson", among: files)
     print("first described search \(hadSaved ? "with" : "without") saved summaries: \(seconds(since: start)) for \(files.count) files")
     start = Date()
     smart.save(to: saved)
-    let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? Int) ?? 0
-    print("saved in \(seconds(since: start)): \(size / 1000) KB")
+    for file in [saved, saved.deletingLastPathComponent().appendingPathComponent("colbert.bin")] {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+        print("saved \(file.lastPathComponent): \(size / 1000) KB")
+    }
+    print("saving took \(seconds(since: start))")
     start = Date()
     _ = smart.search("tax return from last year", among: index.files(home: home))
     print("next search, files listed again: \(seconds(since: start))")

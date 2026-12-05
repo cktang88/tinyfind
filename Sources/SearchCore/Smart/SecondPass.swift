@@ -15,20 +15,33 @@ public struct Candidate {
     }
 }
 
-/// Orders the first pass's files by LFM2.5-ColBERT MaxSim, then applies the date words in the description.
-/// Each file is encoded once and kept in memory until it changes. Safe to call from any thread.
-public final class SecondPass {
-    static let documentCharacters = 1200
+/// One file as LFM2.5-ColBERT encoded it: its token vectors one after another as 16-bit floats, and the text the date rules read.
+public struct EncodedDocument: Equatable {
+    public let modified: Date
+    public var used: Date  // the least recently used documents are dropped first
+    public let text: String
+    public let vectors: [UInt16]
 
-    private struct Document {
-        let modified: Date
-        let text: String
-        let vectors: [[Float]]
+    public init(modified: Date, used: Date, text: String, vectors: [UInt16]) {
+        self.modified = modified
+        self.used = used
+        self.text = text
+        self.vectors = vectors
     }
 
+    var bytes: Int { vectors.count * 2 + text.utf8.count }
+}
+
+/// Orders the first pass's files by LFM2.5-ColBERT MaxSim, then applies the date words in the description.
+/// Each file is encoded once and kept until it changes, in memory and on disk, up to a size cap. Call from one queue at a time.
+public final class SecondPass {
+    static let documentCharacters = 2000  // the model's 512-token limit still cuts most texts
+    public static let maxDocuments = 50_000
+    public static let maxBytes = 300_000_000
+
     private let colbert: ColBERT
-    private let lock = NSLock()
-    private var documents: [String: Document] = [:]
+    private var documents: [String: EncodedDocument] = [:]
+    private var unsaved = false
 
     public init(colbert: ColBERT) {
         self.colbert = colbert
@@ -37,26 +50,73 @@ public final class SecondPass {
     /// Indexes of the candidates, best first. Without `today`, date words are ignored.
     public func order(_ description: String, _ candidates: [Candidate], today: Date? = Date()) throws -> [Int] {
         let query = try colbert.queryVectors(description)
-        let documents = try candidates.map(document)
-        let scores = documents.map { ColBERT.maxSim(query, $0.vectors) }
+        let documents = try encode(candidates)
+        let scores = documents.map { ColBERT.maxSim(query, tokenVectors($0.vectors)) }
         let byScore = candidates.indices.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
         guard let today, let rule = DateRule(description, today: today) else { return byScore }
         return rule.reorder(byScore, modified: { candidates[$0].modified }, text: { documents[$0].text })
     }
 
-    private func document(for candidate: Candidate) throws -> Document {
-        lock.lock()
-        let cached = documents[candidate.path]
-        lock.unlock()
-        if let cached, cached.modified == candidate.modified { return cached }
+    /// Keeps a saved copy only if it is from this format; otherwise files are encoded again.
+    public func load(from url: URL) {
+        documents = SavedDocuments.load(from: url) ?? [:]
+    }
+
+    /// Writes only when something was encoded since the last save. Deleted files are dropped.
+    public func save(to url: URL) {
+        guard unsaved else { return }
+        documents = documents.filter { FileManager.default.fileExists(atPath: $0.key) }
+        SavedDocuments.save(documents, to: url)
+        unsaved = false
+    }
+
+    /// Reads and encodes the candidates not cached yet, on every core.
+    private func encode(_ candidates: [Candidate]) throws -> [EncodedDocument] {
+        let known = documents, now = Date()
+        var found = [EncodedDocument?](repeating: nil, count: candidates.count)
+        found.withUnsafeMutableBufferPointer { found in
+            DispatchQueue.concurrentPerform(iterations: candidates.count) { i in
+                let candidate = candidates[i]
+                if let cached = known[candidate.path], cached.modified == candidate.modified {
+                    found[i] = cached
+                    return
+                }
+                found[i] = try? encode(candidate)
+            }
+        }
+        unsaved = unsaved || candidates.contains { known[$0.path]?.modified != $0.modified }
+        guard found.allSatisfy({ $0 != nil }) else { throw ModelError.unexpected("ColBERT could not encode a file") }
+        for i in candidates.indices {
+            found[i]!.used = now
+            documents[candidates[i].path] = found[i]!
+        }
+        documents = Self.withinCap(documents)
+        return found.map { $0! }
+    }
+
+    private func encode(_ candidate: Candidate) throws -> EncodedDocument {
         let text = prefix(candidate.text(), FirstPass.textCharacters)
         let day = candidate.modified.formatted(.iso8601.year().month().day())
         let vectors = try colbert.documentVectors("\(candidate.label) (edited \(day))\n" + prefix(text, Self.documentCharacters))
-        let document = Document(modified: candidate.modified, text: text, vectors: vectors)
-        lock.lock()
-        documents[candidate.path] = document
-        lock.unlock()
-        return document
+        guard vectors.allSatisfy({ $0.count == ColBERT.vectorLength }) else { throw ModelError.unexpected("ColBERT vectors have the wrong size") }
+        return EncodedDocument(modified: candidate.modified, used: Date(), text: text, vectors: halfFloats(vectors.flatMap { $0 }))
+    }
+
+    private func tokenVectors(_ halves: [UInt16]) -> [[Float]] {
+        let floats = floats(fromHalves: halves)
+        return stride(from: 0, to: floats.count, by: ColBERT.vectorLength).map { Array(floats[$0..<$0 + ColBERT.vectorLength]) }
+    }
+
+    /// Drops the least recently used documents until both caps hold.
+    public static func withinCap(_ documents: [String: EncodedDocument], maxDocuments: Int = maxDocuments,
+                                 maxBytes: Int = maxBytes) -> [String: EncodedDocument] {
+        var bytes = 0
+        let newestFirst = documents.sorted { $0.value.used > $1.value.used }
+        let kept = newestFirst.prefix { entry in
+            bytes += entry.value.bytes
+            return bytes <= maxBytes
+        }.prefix(maxDocuments)
+        return Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
     }
 }
 

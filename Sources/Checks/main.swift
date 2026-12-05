@@ -279,6 +279,25 @@ check(reorder("taxes 2025") == [2, 3, 0, 1, 4, 5], "a year matches the edit year
 check(reorder("latest resume") == [0, 4, 1, 3, 2, 5], "latest sorts only the top 5 newest first")
 check(reorder("resume for a backend role") == nil, "no date words, no date rule")
 
+let halfOnes = [UInt16](repeating: 0x3C00, count: 128)  // 1.0 as a 16-bit float
+let encoded = [
+    "/x/a.txt": EncodedDocument(modified: older, used: older, text: "Tax year 2025", vectors: halfOnes),
+    "/x/b.txt": EncodedDocument(modified: newer, used: newer, text: "", vectors: halfOnes + halfOnes),
+]
+let documentsFile = URL(fileURLWithPath: root + "/colbert.bin")
+SavedDocuments.save(encoded, to: documentsFile)
+check(SavedDocuments.load(from: documentsFile) == encoded, "LFM2.5 document vectors load back as saved")
+let savedDocuments = try! Data(contentsOf: documentsFile)
+try! savedDocuments.dropLast().write(to: documentsFile)
+check(SavedDocuments.load(from: documentsFile) == nil, "a cut-short document vectors file is not used")
+var otherTextLength = savedDocuments
+otherTextLength[8] ^= 1
+try! otherTextLength.write(to: documentsFile)
+check(SavedDocuments.load(from: documentsFile) == nil, "document vectors encoded from a different length of text are not used")
+check(SecondPass.withinCap(encoded, maxDocuments: 1).keys.sorted() == ["/x/b.txt"]
+      && SecondPass.withinCap(encoded, maxBytes: 600).keys.sorted() == ["/x/b.txt"]
+      && SecondPass.withinCap(encoded).count == 2, "the least recently used document vectors are dropped past the cap")
+
 let colbertFolder = blinkFolder.deletingLastPathComponent().appendingPathComponent("lfm2.5-colbert")
 if let colbert = try? ColBERT(folder: colbertFolder) {
     // From the model's tokenizer.json via Hugging Face tokenizers 0.23.3, and sentence-transformers 6.3 in float32.
@@ -287,6 +306,21 @@ if let colbert = try? ColBERT(folder: colbertFolder) {
     let score = ColBERT.maxSim(try! colbert.queryVectors("paper that mentions bitter lesson"),
                                try! colbert.documentVectors("Documents/x.pdf (edited 2026-01-02)\nThe bitter lesson, by Rich Sutton. Hello, world!"))
     check(abs(score - 27.7438) < 0.05, "LFM2.5-ColBERT MaxSim matches Python")
+
+    let (a, b) = (root + "/notes/a.txt", root + "/notes/b.txt")
+    let candidate = { (path: String, modified: Date) in Candidate(path: path, label: path, modified: modified) { "budget" } }
+    let firstRun = SecondPass(colbert: colbert)
+    _ = try! firstRun.order("budget", [candidate(a, older), candidate(b, older)])
+    firstRun.save(to: documentsFile)
+    check(SavedDocuments.load(from: documentsFile)?.keys.sorted() == [a, b], "LFM2.5 document vectors are saved after a search")
+    try! FileManager.default.removeItem(atPath: b)
+    let secondRun = SecondPass(colbert: colbert)
+    secondRun.load(from: documentsFile)
+    _ = try! secondRun.order("budget", [candidate(a, newer)])
+    secondRun.save(to: documentsFile)
+    let afterChange = SavedDocuments.load(from: documentsFile)
+    check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer,
+          "a changed file is encoded again and a deleted one is dropped from the saved vectors")
 } else {
     print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (run scripts/convert-colbert.py)")
 }

@@ -42,16 +42,23 @@ public final class SmartSearch {
         _ = summarize(files, isCancelled: { false })
     }
 
-    /// Keeps a saved copy only if it is from this format and model; otherwise files are read again.
+    /// Keeps saved copies only if they are from this format and model; otherwise files are read again.
     public func load(from url: URL) {
         summaries = SavedSummaries.load(from: url, dimension: firstPass.embedding.dimension) ?? [:]
+        secondPass?.load(from: Self.documentsFile(next: url))
     }
 
     /// Writes only when something changed since the last save.
     public func save(to url: URL) {
+        secondPass?.save(to: Self.documentsFile(next: url))
         guard unsaved else { return }
         SavedSummaries.save(summaries, dimension: firstPass.embedding.dimension, to: url)
         unsaved = false
+    }
+
+    /// LFM2.5-ColBERT's document vectors are saved next to the summaries.
+    private static func documentsFile(next summaries: URL) -> URL {
+        summaries.deletingLastPathComponent().appendingPathComponent("colbert.bin")
     }
 
     /// Reads and summarizes files not seen before, on every core. Files no longer listed are forgotten.

@@ -4,16 +4,16 @@ import Foundation
 /// LFM2.5-ColBERT-350M through Core ML: one unit 128-d vector per token, scored by MaxSim.
 /// Reproduces sentence-transformers' MultiVectorEncoder for this model: "[Q] " and "[D] " prefixes,
 /// queries padded to 32 tokens with unattended <|im_end|> tokens that still count, documents cut at 512 tokens,
-/// and punctuation tokens dropped from documents.
+/// and punctuation tokens dropped from documents. Predictions may run at once on several threads: the model keeps no state.
 public final class ColBERT {
     static let queryLength = 32
     static let documentLength = 512
+    static let vectorLength = 128
 
     private let model: MLModel
     private let tokenizer: BytePairTokenizer
     private let start: Int, queryPrefix: Int, documentPrefix: Int, padding: Int
     private let skipped: Set<Int>
-    private let lock = NSLock()  // one prediction at a time; Core ML already uses every core
 
     /// Loads ColBERT.mlpackage and tokenizer.json from the folder scripts/convert-colbert.py writes.
     /// The package is compiled once and the compiled model kept next to it.
@@ -68,8 +68,6 @@ public final class ColBERT {
             mask[i] = NSNumber(value: attended[i])
         }
         let features = try MLDictionaryFeatureProvider(dictionary: ["input_ids": input, "attention_mask": mask])
-        lock.lock()
-        defer { lock.unlock() }
         guard let output = try model.prediction(from: features).featureValue(for: "vectors")?.multiArrayValue
         else { throw ModelError.unexpected("ColBERT gave no vectors") }
         guard output.dataType == .float32 else { throw ModelError.unexpected("ColBERT vectors are not float32") }
