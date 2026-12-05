@@ -5,22 +5,40 @@ extension FileIndex {
     /// With name words, runs the usual name search once per mix of stand-ins ("resume", then "cv").
     /// Without any, falls back to the newest files of the wanted kinds, or of any kind with readable text.
     public func smartCandidates(for query: SmartQuery, limit: Int) -> [String] {
+        let kinds = query.extensions.isEmpty ? FileTextReader.readableKinds : query.extensions
         if query.nameWords.isEmpty {
-            return newestFiles(ofKinds: query.extensions.isEmpty ? FileTextReader.readableKinds : query.extensions, limit: limit)
+            return newestFiles(ofKinds: kinds, limit: limit)
         }
         var found: [String] = []
         for words in combinations(of: query.nameWords, max: 16) {
             found += search(words.joined(separator: " "), limit: limit)
         }
+        // Name search wants a word in the file's own name, so files kept in a folder named "Resumes" come in through the folder.
+        let folders = found.compactMap { folder(at: $0) }
+        if !folders.isEmpty {
+            found += newestFiles(ofKinds: kinds, limit: limit, inside: folders)
+        }
         return Array(unique(found).prefix(limit))
     }
 
-    /// Up to `limit` files with one of these extensions, newest first. Walks every entry, so about as slow as one name search.
-    private func newestFiles(ofKinds kinds: Set<String>, limit: Int) -> [String] {
-        let matching = entries.indices.filter { i in
-            let entry = entries[i]
-            guard !entry.isGone, !entry.isFolder, entry.parent >= 0 else { return false }
-            return kinds.contains((name(i) as NSString).pathExtension.lowercased())
+    /// Up to `limit` files with one of these extensions, newest first, anywhere or only inside `folders`.
+    /// Walks every entry, so about as slow as one name search. Compares name bytes: a string per name is slow for 650,000 names.
+    private func newestFiles(ofKinds kinds: Set<String>, limit: Int, inside folders: [Int32]? = nil) -> [String] {
+        let endings = kinds.map { Array(".\($0)".utf8) }
+        // A child always comes after its parent, so one pass forward marks everything inside the folders.
+        var isInside = folders.map { _ in [Bool](repeating: false, count: entries.count) }
+        for folder in folders ?? [] { isInside?[Int(folder)] = true }
+        var matching: [Int] = []
+        text.withUnsafeBufferPointer { text in
+            for i in entries.indices {
+                let entry = entries[i]
+                if entry.parent >= 0, isInside?[Int(entry.parent)] == true { isInside?[i] = true }
+                guard !entry.isGone, !entry.isFolder, entry.parent >= 0, isInside?[i] ?? true else { continue }
+                let key = text[Int(entry.keyStart)..<Int(entry.keyStart) + Int(entry.keyLength)]  // lowercased name
+                if endings.contains(where: { key.count > $0.count && key.suffix($0.count).elementsEqual($0) }) {
+                    matching.append(i)
+                }
+            }
         }
         let newest = matching.sorted { entries[$0].modified > entries[$1].modified }.prefix(limit)
         return newest.map { path(of: Int32($0)) }

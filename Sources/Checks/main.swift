@@ -188,12 +188,15 @@ check(parser.parse("resume pharmacy").contentWords == ["resume", "pharmacy"], "w
 let kindOnly = parser.parse("pdf about taxes")
 check(kindOnly.nameWords.isEmpty && kindOnly.extensions == ["pdf"] && kindOnly.contentWords == ["taxes"], "kind words become extension filters")
 check(parser.parse("the of a").isEmpty, "filler words alone describe nothing")
+check(parser.parse("notes about excel formulas").extensions.isEmpty, "kind words after a linking word are searched for, not filters")
 
 let scored = KeywordScorer().score(["pharmacy " + String(repeating: "pharmacy ", count: 40), "pharmacist intern", nil, "barista"],
                                    against: ["pharmacy", "intern"])
 check(scored[1].score > scored[0].score, "a file holding every described word beats one repeating a single word")
 check(scored[0].score > 0 && scored[2] == .none && scored[3] == .none, "unreadable and unmatched files score zero")
 check(scored[1].snippet == "pharmacist intern", "the snippet is the matching line")
+let nursing = KeywordScorer().score(["Registered Nurse", "Barista"], against: ["nursing"])
+check(nursing[0].score > 0 && nursing[1] == .none, "word endings fold together, so nursing finds nurse")
 
 make("smart/Resume 2023.txt", "Barista\nCoffee shop, two years")
 make("smart/Resume 2024.txt", "Experience\nPharmacy technician intern at Walgreens\nCPR certified")
@@ -219,5 +222,12 @@ check(describe("text about walgreens").first.map { URL(fileURLWithPath: $0.path)
       "with no name words, the newest readable files of the kind are searched")
 check(smart.rank([root + "/smart/Resume 2024.txt"], for: smart.parse("resume about pharmacy"), isCancelled: { true }) == nil,
       "a cancelled search returns nothing")
+
+make("smart/Resumes/jane.txt", "Hospice volunteer coordinator")
+smartIndex.refresh([root + "/smart"])
+check(describe("resume about hospice").first?.path.hasSuffix("/Resumes/jane.txt") == true,
+      "files in a folder named like the description are candidates too")
+try! "Pharmacy intern".write(toFile: root + "/smart/windows.txt", atomically: true, encoding: .utf16)
+check(FileTextReader().text(at: root + "/smart/windows.txt", maxCharacters: 100) == "Pharmacy intern", "UTF-16 text files are read")
 
 exit(failures == 0 ? 0 : 1)

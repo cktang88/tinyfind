@@ -103,7 +103,8 @@ private struct Document {
     }
 }
 
-/// Folds common English word endings, so "pharmacy", "pharmacies" and "pharmacist" share one stem.
+/// Folds common English word endings, so "pharmacy", "pharmacies" and "pharmacist" share one stem,
+/// and "nurse", "nurses" and "nursing" another: a final "e" goes too, or "nurse" would never meet "nurs".
 /// Deliberately small: it only needs to line up words between a description and a file, not be correct English.
 func stem(_ word: String) -> String {
     for ending in stemEndings where word.count - ending.count >= 4 && word.hasSuffix(ending) {
@@ -113,4 +114,4 @@ func stem(_ word: String) -> String {
 }
 
 /// Longest first, so "ations" is tried before "s".
-private let stemEndings = ["ations", "ation", "ings", "ists", "ing", "ist", "ies", "ied", "es", "ed", "er", "s", "y"]
+private let stemEndings = ["ations", "ation", "ings", "ists", "ing", "ist", "ies", "ied", "es", "ed", "er", "s", "y", "e"]

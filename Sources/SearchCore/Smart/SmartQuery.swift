@@ -29,7 +29,7 @@ public struct SmartQuery: Equatable {
 /// The rules:
 /// - A linking word ("with", "about", "mentions", "that"…) splits the text: before it is the name, after it the contents.
 /// - Without one, the first word is the name and every word is searched for in the contents.
-/// - Kind words ("pdf", "slides", "spreadsheet") become extension filters instead of words.
+/// - Kind words ("pdf", "slides", "spreadsheet") before the linking word become extension filters instead of words.
 /// - "latest", "newest", "recent" sort matching files newest first.
 public struct SmartQueryParser {
     public init() {}
@@ -44,7 +44,7 @@ public struct SmartQueryParser {
         for word in words {
             if Self.newestWords.contains(word) {
                 query.newestFirst = true
-            } else if let kinds = Self.kindWords[word] {
+            } else if !inContents, let kinds = Self.kindWords[word] {  // "notes about excel" wants notes that say "excel"
                 query.extensions.formUnion(kinds)
             } else if Self.linkingWords.contains(word) {
                 inContents = true

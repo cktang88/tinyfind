@@ -27,6 +27,8 @@ public struct FileTextReader: TextReading {
               attributes[.type] as? FileAttributeType == .typeRegular,
               let size = attributes[.size] as? Int, size <= maxFileBytes
         else { return nil }
+        // Like the crawl: a file that is only in iCloud fails to read instead of downloading, so a search never fetches 200 files.
+        setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
 
         let url = URL(fileURLWithPath: path)
         let kind = url.pathExtension.lowercased()
@@ -59,15 +61,26 @@ public struct FileTextReader: TextReading {
         defer { try? file.close() }
         // Four bytes covers any UTF-8 character. A character cut in half at the end decodes as one replacement mark.
         guard let data = try? file.read(upToCount: maxCharacters * 4) else { return nil }
-        if data.contains(0) { return nil }  // a binary file with a text-like name
-        return String(decoding: data, as: UTF8.self)
+        let bytes = [UInt8](data)
+        // Windows often saves text as UTF-16, marked by its first two bytes. Its zero bytes do not make it binary.
+        if bytes.starts(with: [0xFF, 0xFE]) || bytes.starts(with: [0xFE, 0xFF]) {
+            let bigEndian = bytes[0] == 0xFE
+            let units = stride(from: 2, to: bytes.count - 1, by: 2).map { i -> UInt16 in
+                let (high, low) = bigEndian ? (bytes[i], bytes[i + 1]) : (bytes[i + 1], bytes[i])
+                return UInt16(high) << 8 | UInt16(low)
+            }
+            return String(decoding: units, as: UTF16.self)
+        }
+        if bytes.contains(0) { return nil }  // a binary file with a text-like name
+        return String(decoding: bytes, as: UTF8.self)
     }
 
     private func readPDF(_ url: URL, maxCharacters: Int) -> String? {
         #if canImport(PDFKit)
         guard let document = PDFDocument(url: url), !document.isLocked else { return nil }
         var text = ""
-        for pageNumber in 0..<document.pageCount where text.count < maxCharacters {
+        // A scanned PDF has no text to stop the loop early, so stop after a few pages either way.
+        for pageNumber in 0..<min(document.pageCount, 20) where text.count < maxCharacters {
             if let pageText = document.page(at: pageNumber)?.string {
                 text += pageText + "\n"
             }
