@@ -39,7 +39,7 @@ public struct FirstPass {
         if inRepo {
             return FileSummary(modified: modified, inRepo: true, words: stems(in: path), nameWords: nameWords, vector: [])
         }
-        let text = String(String.UnicodeScalarView(text.unicodeScalars.prefix(Self.textCharacters)))
+        let text = prefix(text, Self.textCharacters)
         return FileSummary(modified: modified, inRepo: false, words: stems(in: path + " " + text), nameWords: nameWords,
                            vector: embedding.vector(for: path + "\n" + text))
     }

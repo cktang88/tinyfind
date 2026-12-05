@@ -94,7 +94,15 @@ Then start a search with <kbd>?</kbd> and describe the file:
 ?paper that mentions bitter lesson
 ```
 
-TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
+TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning.
+
+For better ranking, also convert LiquidAI's LFM2.5-ColBERT-350M to Core ML (downloads about 700 MB, needs [uv](https://docs.astral.sh/uv/)):
+
+```sh
+uv run --with torch --with transformers --with coremltools --with safetensors scripts/convert-colbert.py
+```
+
+TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
 
 ## 🛠️ Development
 

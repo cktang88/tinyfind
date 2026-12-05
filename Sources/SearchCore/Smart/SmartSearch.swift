@@ -5,6 +5,7 @@ import Foundation
 /// Files in repos count by their path, which is cheap to redo each time. Call from one queue at a time.
 public final class SmartSearch {
     private let firstPass: FirstPass
+    private let secondPass: SecondPass?  // nil without the converted LFM2.5-ColBERT model: the first pass's order stands
     private let home: String
     private let reader = FileTextReader()
     private var summaries: [String: FileSummary] = [:]
@@ -13,6 +14,7 @@ public final class SmartSearch {
     /// Throws when the blink-8M files are not in `modelFolder`.
     public init(modelFolder: URL, home: String) throws {
         firstPass = FirstPass(embedding: try StaticEmbedding(folder: modelFolder.appendingPathComponent("blink-8M")))
+        secondPass = (try? ColBERT(folder: modelFolder.appendingPathComponent("lfm2.5-colbert"))).map(SecondPass.init)
         self.home = home
     }
 
@@ -20,7 +22,19 @@ public final class SmartSearch {
     public func search(_ description: String, among files: [(path: String, modified: Date, inRepo: Bool)],
                        isCancelled: () -> Bool = { false }) -> [String]? {
         guard let summaries = summarize(files, isCancelled: isCancelled) else { return nil }
-        return firstPass.top(description, in: summaries).map { files[$0].path }
+        let top = firstPass.top(description, in: summaries).map { files[$0] }
+        guard let secondPass, !isCancelled() else { return top.map(\.path) }
+        let candidates = top.map { file in
+            Candidate(path: file.path, label: label(file.path), modified: file.modified) { [reader] in
+                autoreleasepool { reader.text(at: file.path, maxCharacters: FirstPass.textCharacters) ?? "" }
+            }
+        }
+        guard let order = try? secondPass.order(description, candidates) else { return top.map(\.path) }
+        return order.map { top[$0].path }
+    }
+
+    private func label(_ path: String) -> String {
+        path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
     }
 
     /// Reads files that are new or changed since the last search, so the first search does not wait for them.
@@ -28,16 +42,23 @@ public final class SmartSearch {
         _ = summarize(files, isCancelled: { false })
     }
 
-    /// Keeps a saved copy only if it is from this format and model; otherwise files are read again.
+    /// Keeps saved copies only if they are from this format and model; otherwise files are read again.
     public func load(from url: URL) {
         summaries = SavedSummaries.load(from: url, dimension: firstPass.embedding.dimension) ?? [:]
+        secondPass?.load(from: Self.documentsFile(next: url))
     }
 
     /// Writes only when something changed since the last save.
     public func save(to url: URL) {
+        secondPass?.save(to: Self.documentsFile(next: url))
         guard unsaved else { return }
         SavedSummaries.save(summaries, dimension: firstPass.embedding.dimension, to: url)
         unsaved = false
+    }
+
+    /// LFM2.5-ColBERT's document vectors are saved next to the summaries.
+    private static func documentsFile(next summaries: URL) -> URL {
+        summaries.deletingLastPathComponent().appendingPathComponent("colbert.bin")
     }
 
     /// Reads and summarizes files not seen before, on every core. Files no longer listed are forgotten.
@@ -53,8 +74,7 @@ public final class SmartSearch {
                     return
                 }
                 let text = inRepo ? "" : autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.textCharacters) ?? "" }
-                let label = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
-                found[i] = firstPass.summary(path: label, text: text, modified: modified, inRepo: inRepo)
+                found[i] = firstPass.summary(path: label(path), text: text, modified: modified, inRepo: inRepo)
             }
         }
         let finished = !isCancelled()
