@@ -60,6 +60,18 @@ final class SelfTest {
             other.activate()  // like clicking a window of another app
             check(await waitUntil { !self.panel.isVisible } != nil, "round \(round): switching to another app hides the panel")
         }
+
+        finder.activate()
+        _ = await waitUntil { self.frontmostIs(finder) }
+        await open("before showing a result in Finder", round: 21)
+        await type("readme", round: 21)
+        model.open(inFinder: true)  // Finder is already in front, so the panel never loses focus
+        check(!panel.isVisible, "opening a result hides the panel even when its app is already in front")
+
+        panel.orderFrontRegardless()  // up, but without focus
+        panel.toggle()
+        check(!panel.isVisible, "the shortcut hides an open panel even when it lost focus")
+        check(model.query.isEmpty && model.results.isEmpty, "hiding the panel forgets the last search, so reopening never shows it")
     }
 
     /// One press of the shortcut must show the panel with the search field taking typing.

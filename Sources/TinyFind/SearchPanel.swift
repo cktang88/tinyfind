@@ -30,6 +30,11 @@ final class SearchPanel: NSPanel {
         contentView = host
         setContentSize(SearchView.biggest)
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in self?.handle(event) ?? event }
+        model.dismiss = { [weak self] in self?.hide(restoreFocus: false) }
+        // A click in another app hides the panel even if it never got focus, so resignKey never runs (seen on macOS 26).
+        NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            if let self, isVisible { hide(restoreFocus: false) }
+        }
         // On the next turn of the main loop, since this fires before `selected` changes.
         selectionWatch = model.$selected.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reloadPreview() }
     }
@@ -49,11 +54,10 @@ final class SearchPanel: NSPanel {
     /// The shortcut hides the panel when pressed and opens it when released. Opened on the press, the panel
     /// loses focus a moment later to the app that was in front when the key went down, which gets the release.
     func shortcutPressed() {
-        hidOnPress = isVisible && isKeyWindow
+        hidOnPress = isVisible
         if hidOnPress { hide(restoreFocus: true) }
     }
 
-    /// A panel that is up without your typing (focus was lost) gets it back.
     func shortcutReleased() {
         if !hidOnPress { show() }
         hidOnPress = false
@@ -66,12 +70,12 @@ final class SearchPanel: NSPanel {
 
     func show() {
         previousApp = Self.appInFront()
-        var noAnimation = Transaction()
-        noAnimation.disablesAnimations = true  // or the last results shrink away while the panel fades in
-        withTransaction(noAnimation) { model.query = "" }
+        clearSearch()  // hide() already did, unless something else hid the panel, like ⌘H
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - screen.height * 0.12))
         alphaValue = 0
+        contentView?.layoutSubtreeIfNeeded()  // draw the cleared search now: a hidden window can keep its last picture
+        contentView?.display()
         makeKeyAndOrderFront(nil)
         orderFrontRegardless()
         // An app that was never activated can drop the first request for focus, so ask again.
@@ -92,7 +96,14 @@ final class SearchPanel: NSPanel {
     func hide(restoreFocus: Bool) {
         if isPreviewing { QLPreviewPanel.shared().orderOut(nil) }
         orderOut(nil)
+        clearSearch()
         if restoreFocus { previousApp?.activate() }
+    }
+
+    private func clearSearch() {
+        var noAnimation = Transaction()
+        noAnimation.disablesAnimations = true  // or the last results shrink away
+        withTransaction(noAnimation) { model.clear() }
     }
 
     /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, ⌘Y previews, Tab switches name and described search, Esc hides. Other modifiers, and keys that
@@ -103,7 +114,7 @@ final class SearchPanel: NSPanel {
         switch (Int(event.keyCode), modifiers) {
         case (kVK_DownArrow, []): model.move(1)
         case (kVK_UpArrow, []): model.move(-1)
-        case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command]); hide(restoreFocus: false)
+        case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command])
         case (kVK_ANSI_Y, [.command]): togglePreview()
         case (kVK_Tab, []) where model.mode.showsSwitch: model.toggleMode()
         case (kVK_Escape, []) where isPreviewing: QLPreviewPanel.shared().orderOut(nil)

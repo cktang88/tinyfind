@@ -5,6 +5,7 @@ import SearchCore
 final class SearchModel: ObservableObject {
     @Published var query = "" { didSet { search() } }
     @Published private(set) var results: [String] = []
+    @Published private(set) var resultsQuery = ""  // what `results` were found for; "" until the first search after `clear`
     private(set) var dates: [String: FileDates] = [:]  // read once per search, since rows redraw often
     @Published var selected = 0
     private(set) var pickedByMouse = false  // that row is under the mouse, so the list must not scroll to it
@@ -20,6 +21,7 @@ final class SearchModel: ObservableObject {
     static let modelFolder = supportFolder.appendingPathComponent("models")
 
     private let index: LiveIndex
+    var dismiss: () -> Void = {}  // hides the panel, which owns showing and hiding
     var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
@@ -54,18 +56,26 @@ final class SearchModel: ObservableObject {
             index.smartSearch(description) { [weak self] results in
                 guard let self, text == self.query else { return }
                 self.notice = results == nil ? "Described search needs its model: open Settings from the menu bar icon" : nil
-                self.show(results ?? [])
+                self.show(results ?? [], for: text)
             }
             return
         }
         if notice != nil { notice = nil }
         index.search(text) { [weak self] results in
             guard let self, text == self.query else { return }  // a newer search is on its way
-            self.show(results)
+            self.show(results, for: text)
         }
     }
 
-    private func show(_ results: [String]) {
+    /// Forgets the last search, so the next open never shows its results.
+    func clear() {
+        query = ""
+        results = []
+        resultsQuery = ""
+    }
+
+    private func show(_ results: [String], for text: String) {
+        resultsQuery = text
         pickedByMouse = false
         dates = Dictionary(results.map { ($0, FileDates(of: $0)) }, uniquingKeysWith: { first, _ in first })
         self.results = results
@@ -98,6 +108,7 @@ final class SearchModel: ObservableObject {
         } else {
             NSWorkspace.shared.open(url)
         }
+        dismiss()  // a click too, not only Return: the app that opens it may already be in front, so focus never leaves
     }
 }
 
