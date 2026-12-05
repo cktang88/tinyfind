@@ -14,10 +14,15 @@ struct SearchView: View {
         (SmartSearchSetting.description(in: model.query) ?? model.query).split(whereSeparator: { $0 == " " || $0 == "/" }).map(String.init)
     }
 
+    /// Right after opening, the first search is still running: show the bar alone, not "No matches".
+    private var waitingForFirstResults: Bool {
+        model.resultsQuery.isEmpty && model.notice == nil
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             searchBar
-            if !words.isEmpty {
+            if !words.isEmpty && !waitingForFirstResults {
                 Divider()
                 if model.results.isEmpty {
                     Text(model.notice ?? "No matches")

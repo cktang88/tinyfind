@@ -66,9 +66,7 @@ final class SearchPanel: NSPanel {
 
     func show() {
         previousApp = Self.appInFront()
-        var noAnimation = Transaction()
-        noAnimation.disablesAnimations = true  // or the last results shrink away while the panel fades in
-        withTransaction(noAnimation) { model.query = "" }
+        clearSearch()  // hide() already did, unless something else hid the panel, like ⌘H
         let screen = (NSScreen.main ?? NSScreen.screens[0]).visibleFrame
         setFrameTopLeftPoint(NSPoint(x: screen.midX - frame.width / 2, y: screen.maxY - screen.height * 0.12))
         alphaValue = 0
@@ -92,7 +90,14 @@ final class SearchPanel: NSPanel {
     func hide(restoreFocus: Bool) {
         if isPreviewing { QLPreviewPanel.shared().orderOut(nil) }
         orderOut(nil)
+        clearSearch()
         if restoreFocus { previousApp?.activate() }
+    }
+
+    private func clearSearch() {
+        var noAnimation = Transaction()
+        noAnimation.disablesAnimations = true  // or the last results shrink away
+        withTransaction(noAnimation) { model.clear() }
     }
 
     /// ↑ ↓ move the selection, ⏎ opens, ⌘⏎ shows in Finder, ⌘Y previews, Esc hides. Other modifiers, and keys that

@@ -71,6 +71,7 @@ final class SelfTest {
         panel.orderFrontRegardless()  // up, but without focus
         panel.toggle()
         check(!panel.isVisible, "the shortcut hides an open panel even when it lost focus")
+        check(model.query.isEmpty && model.results.isEmpty, "hiding the panel forgets the last search, so reopening never shows it")
     }
 
     /// One press of the shortcut must show the panel with the search field taking typing.
