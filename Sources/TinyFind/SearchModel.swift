@@ -24,6 +24,7 @@ final class SearchModel: ObservableObject {
             self?.search()
         }
         index.start()
+        if SmartSearchSetting.isOn { index.prepareSmartSearch() }
     }
 
     func save() {

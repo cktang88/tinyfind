@@ -6,7 +6,8 @@ import SearchCore
 //   fseval parity <model folder> <dump.json> <queries.json> <python vectors.f32>   cosine between Swift and Python blink vectors
 //   fseval rerank <model folder> <dump.json> <queries.json> [no-dates]   first right and top 5 after LFM2.5-ColBERT and the date rules
 //   fseval colbertparity <model folder> <pairs.json>   token ids and MaxSim scores against sentence-transformers
-//   fseval readtime <model folder>   time to read and summarize every file TinyFind indexes in the home folder
+//   fseval readtime <model folder> <summaries file>   first described search over the home folder, with or without saved summaries
+//   fseval profile <model folder>   where the first described search spends its time
 
 let arguments = CommandLine.arguments
 let mode = arguments[1]
@@ -40,23 +41,35 @@ func footprint() -> UInt64 {
     return info.phys_footprint / 1_000_000
 }
 
+/// Whether a decoy path, a real path below home, sits in a git repository: the same rule FileIndex.files(home:) uses.
+var knownRepos: [String: Bool] = [:]
+func inRepo(folder: String) -> Bool {
+    guard folder.hasPrefix(home + "/") else { return false }
+    if let known = knownRepos[folder] { return known }
+    var isFolder: ObjCBool = false
+    let answer = (FileManager.default.fileExists(atPath: folder + "/.git", isDirectory: &isFolder) && isFolder.boolValue)
+        || inRepo(folder: (folder as NSString).deletingLastPathComponent)
+    knownRepos[folder] = answer
+    return answer
+}
+
 func seconds(since start: Date) -> String { String(format: "%.1f s", Date().timeIntervalSince(start)) }
 
-let docs = ["readtime", "colbertparity"].contains(mode) ? [] : load([Doc].self, arguments[3])
-let queries = ["readtime", "colbertparity"].contains(mode) ? [] : load([Query].self, arguments[4])
+let onHome = ["readtime", "profile", "colbertparity"].contains(mode)
+let docs = onHome ? [] : load([Doc].self, arguments[3])
+let queries = onHome ? [] : load([Query].self, arguments[4])
 
 func summarizeDocs() -> [FileSummary] {
     let start = Date()
-    let repos = RepoCheck(home: home)
+    let repoFlags = docs.map { $0.path.hasPrefix("decoy") && inRepo(folder: (String($0.path.dropFirst(5)) as NSString).deletingLastPathComponent) }
     var summaries = [FileSummary?](repeating: nil, count: docs.count)
     summaries.withUnsafeMutableBufferPointer { summaries in
         DispatchQueue.concurrentPerform(iterations: docs.count) { i in
             let doc = docs[i]
-            let inRepo = doc.path.hasPrefix("decoy") && repos.contains(String(doc.path.dropFirst(5)))
-            summaries[i] = firstPass.summary(path: doc.path, text: doc.text, modified: doc.modified, inRepo: inRepo)
+            summaries[i] = firstPass.summary(path: doc.path, text: doc.text, modified: doc.modified, inRepo: repoFlags[i])
         }
     }
-    print("summarized \(docs.count) texts in \(seconds(since: start))")
+    print("summarized \(docs.count) texts in \(seconds(since: start)), \(summaries.filter { $0!.inRepo }.count) in repos")
     return summaries.map { $0! }
 }
 
@@ -100,20 +113,26 @@ case "colbertparity":
         }
     }
 case "firstpass":
-    let files = summarizeDocs()
+    let fresh = summarizeDocs()
+    let savedFile = FileManager.default.temporaryDirectory.appendingPathComponent("fseval-summaries.bin")
+    SavedSummaries.save(Dictionary(zip(docs.map(\.path), fresh), uniquingKeysWith: { first, _ in first }), dimension: embedding.dimension, to: savedFile)
+    let loaded = SavedSummaries.load(from: savedFile, dimension: embedding.dimension)!
     var tops: [String: [String]] = [:]
-    for split in ["dev", "test"] {
-        let selected = queries.filter { $0.split == split }
-        var kept = 0, millis: [Double] = []
-        for query in selected {
-            let start = Date()
-            let top = firstPass.top(query.query, in: files).map { docs[$0].path }
-            millis.append(Date().timeIntervalSince(start) * 1000)
-            tops[query.id] = top
-            if top.contains(where: query.expected.contains) { kept += 1 }
+    for (files, how) in [(fresh, ""), (docs.indices.map { loaded[docs[$0].path] ?? fresh[$0] }, " after save and load")] {
+        print("ranking summaries\(how):")
+        for split in ["dev", "test"] {
+            let selected = queries.filter { $0.split == split }
+            var kept = 0, millis: [Double] = []
+            for query in selected {
+                let start = Date()
+                let top = firstPass.top(query.query, in: files).map { docs[$0].path }
+                millis.append(Date().timeIntervalSince(start) * 1000)
+                if how.isEmpty { tops[query.id] = top }
+                if top.contains(where: query.expected.contains) { kept += 1 }
+            }
+            print(String(format: "%@: kept in top %d: %d/%d = %.1f%%, median %.0f ms per query", split, FirstPass.keep, kept, selected.count,
+                         100 * Double(kept) / Double(selected.count), millis.sorted()[millis.count / 2]))
         }
-        print(String(format: "%@: kept in top %d: %d/%d = %.1f%%, median %.0f ms per query", split, FirstPass.keep, kept, selected.count,
-                     100 * Double(kept) / Double(selected.count), millis.sorted()[millis.count / 2]))
     }
     if arguments.count > 5 { try! JSONSerialization.data(withJSONObject: tops).write(to: URL(fileURLWithPath: arguments[5])) }
 case "parity":
@@ -134,27 +153,78 @@ case "parity":
                  cosines.filter { $0 < 0.999 }.count))
     for i in cosines.indices where cosines[i] < 0.999 { print(String(format: "%.4f", cosines[i]), i, texts[i].prefix(80).debugDescription) }
 case "readtime":
+    let saved = URL(fileURLWithPath: arguments[3])
+    let appIndex = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TinyFind/index.bin")
+    let index = FileIndex(root: home)
+    if !index.load(from: appIndex) { index.rebuild() }
+    print("index has \(index.count) entries, footprint \(footprint()) MB")
+    let hadSaved = FileManager.default.fileExists(atPath: saved.path)
+    var start = Date()
+    let smart = try SmartSearch(modelFolder: modelFolder, home: home)
+    smart.load(from: saved)
+    let files = index.files(home: home)
+    _ = smart.search("paper that mentions bitter lesson", among: files)
+    print("first described search \(hadSaved ? "with" : "without") saved summaries: \(seconds(since: start)) for \(files.count) files")
+    start = Date()
+    smart.save(to: saved)
+    let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? Int) ?? 0
+    print("saved in \(seconds(since: start)): \(size / 1000) KB")
+    start = Date()
+    _ = smart.search("tax return from last year", among: index.files(home: home))
+    print("next search, files listed again: \(seconds(since: start))")
+    var usage = rusage()
+    getrusage(RUSAGE_SELF, &usage)
+    print("peak memory \(usage.ru_maxrss / 1_000_000) MB, footprint now \(footprint()) MB")
+case "profile":
     var start = Date()
     let index = FileIndex(root: home)
     index.rebuild()
-    let listStart = Date()
-    let files = index.files()
-    print("listed files in \(seconds(since: listStart))")
-    print("footprint with index and file list: \(footprint()) MB")
-    print("indexed \(index.count) entries, \(files.count) files in \(seconds(since: start))")
-    let smart = try SmartSearch(modelFolder: modelFolder, home: home)
+    print("built index in \(seconds(since: start))")
     start = Date()
-    _ = smart.search("warm up", among: files)
-    print("cold: read and summarized \(files.count) files in \(seconds(since: start))")
-    for round in ["new description", "same description again"] {
-        start = Date()
-        _ = smart.search("paper that mentions bitter lesson", among: files)
-        print("\(round), over \(files.count) files: \(seconds(since: start))")
+    let files = index.files(home: home)
+    print("listed \(files.count) files and found \(files.filter(\.inRepo).count) in repos in \(seconds(since: start))")
+    let reader = FileTextReader()
+    let lock = NSLock()
+    var spent: [String: (count: Int, nanos: UInt64)] = [:]
+    func add(_ phase: String, _ since: UInt64) -> UInt64 {
+        let now = DispatchTime.now().uptimeNanoseconds
+        lock.lock()
+        spent[phase, default: (0, 0)].count += 1
+        spent[phase, default: (0, 0)].nanos += now - since
+        lock.unlock()
+        return now
     }
-    var usage = rusage()
-    getrusage(RUSAGE_SELF, &usage)
-    print("peak memory \(usage.ru_maxrss / 1_000_000) MB")
-    print("memory footprint now \(footprint()) MB")
+    func kind(_ path: String, _ text: String?) -> String {
+        let ext = (path as NSString).pathExtension.lowercased()
+        if ext == "pdf" { return "read pdf" }
+        if ["rtf", "doc", "docx", "odt"].contains(ext) { return "read rich text" }
+        return text == nil ? "read other, no text" : "read plain text"
+    }
+    start = Date()
+    DispatchQueue.concurrentPerform(iterations: files.count) { i in
+        let path = files[i].path
+        var t = DispatchTime.now().uptimeNanoseconds
+        let label = String(path.dropFirst(home.count + 1))
+        guard !files[i].inRepo else {
+            _ = stems(in: label)
+            _ = add("words, repo file", t)
+            return
+        }
+        let text = autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.textCharacters) }
+        t = add(kind(path, text), t)
+        let cut = String(String.UnicodeScalarView((text ?? "").unicodeScalars.prefix(FirstPass.textCharacters)))
+        _ = stems(in: label + " " + cut)
+        t = add("words", t)
+        _ = embedding.tokenIDs(for: label + "\n" + cut)
+        t = add("tokenize", t)
+        _ = embedding.vector(for: label + "\n" + cut)
+        _ = add("tokenize + pool", t)
+    }
+    let wall = Date().timeIntervalSince(start)
+    print(String(format: "summarize wall %.1f s on %d cores; thread-seconds per phase:", wall, ProcessInfo.processInfo.activeProcessorCount))
+    for (phase, value) in spent.sorted(by: { $0.value.nanos > $1.value.nanos }) {
+        print(String(format: "  %-22@ %8d files %8.1f s", phase as NSString, value.count, Double(value.nanos) / 1e9))
+    }
 default:
     print("unknown mode")
 }

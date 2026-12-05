@@ -102,7 +102,7 @@ For better ranking, also convert LiquidAI's LFM2.5-ColBERT-350M to Core ML (down
 uv run --with torch --with transformers --with coremltools --with safetensors scripts/convert-colbert.py
 ```
 
-TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. The first search reads every file, which takes a while; later searches take about a second. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
+TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only. TinyFind itself never goes online: only the script downloads.
 
 ## 🛠️ Development
 
@@ -110,6 +110,7 @@ TinyFind then reorders the best 50 files with it, and reads date words: **last w
 swift build -c release && .build/release/fscheck   # run checks
 .build/release/fsbench readme                      # measure speed and memory
 .build/release/fseval firstpass ~/Library/Application\ Support/TinyFind/models dump.json queries.json  # described search eval
+.build/release/fseval profile ~/Library/Application\ Support/TinyFind/models  # where a described search spends its time
 ```
 
 ## 📄 License
