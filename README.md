@@ -3,7 +3,7 @@
 # 🔎 TinyFind
 
 **Find any file or app on your Mac by name.**<br>
-Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
+Press <kbd>⌘</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-000?logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
@@ -23,7 +23,7 @@ Press <kbd>⌥</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - ☁️ **iCloud Drive too**, without downloading anything.
 - 👀 **Quick Look.** <kbd>⌘</kbd> <kbd>Y</kbd> previews the selected file.
 - 🖱️ **Drag and drop.** Drag a result into Finder to move it, or into any app.
-- 🧠 **Learns.** When two results tie, the one you open more goes first.
+- 🧠 **Learns.** Among similarly matching results, the ones you open often and recently rank higher.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
 - 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
 - 🔒 **Private.** No network code. No dependencies.
@@ -43,6 +43,8 @@ TinyFind keeps its own small index of file names. It never touches the network. 
 </p>
 
 ## 📦 Install
+
+Turn off **Show Spotlight search** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight to free up <kbd>⌘</kbd> <kbd>Space</kbd> for TinyFind.
 
 ```sh
 brew install cktang88/tap/tinyfind
@@ -68,14 +70,14 @@ mv TinyFind.app /Applications/ && open /Applications/TinyFind.app
 
 | Key | Action |
 | --- | --- |
-| <kbd>⌥</kbd> <kbd>Space</kbd> | Open or close |
+| <kbd>⌘</kbd> <kbd>Space</kbd> | Open or close |
 | <kbd>↑</kbd> <kbd>↓</kbd> | Move selection |
 | <kbd>Return</kbd> | Open |
 | <kbd>⌘</kbd> <kbd>Return</kbd> | Show in Finder |
 | <kbd>⌘</kbd> <kbd>Y</kbd> | Preview with Quick Look |
 | <kbd>Esc</kbd> | Close |
 
-To use <kbd>⌘</kbd> <kbd>Space</kbd> instead, turn off **Show Spotlight search** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight, then run `defaults write local.tinyfind CommandSpace -bool true` and reopen TinyFind.
+To use <kbd>⌥</kbd> <kbd>Space</kbd> instead, run `defaults write local.tinyfind CommandSpace -bool false`, then quit and reopen TinyFind.
 
 ## 🛠️ Development
 

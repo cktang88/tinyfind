@@ -95,6 +95,49 @@ let beforeBrokenLoad = reloaded.search("report")
 try! Data([2, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 255, 255, 255, 255, 255, 255, 255, 255, 0]).write(to: savedFile)
 check(!reloaded.load(from: savedFile) && reloaded.search("report") == beforeBrokenLoad, "a broken file is refused and changes nothing")
 
+// Use fixed visit ages well away from the ranking cutoffs, without waiting between opens.
+func writeOpenHistory(lastOpened: [UInt32]? = nil) {
+    let filenames = [root, "removed.txt", "melody-a.mp3", "melody-b.mp3", "track-a.mp3", "track-b.mp3"]
+    let header: [UInt64] = [lastOpened == nil ? 3 : 4, 0, UInt64(filenames.count)]
+    let parents: [Int32] = [-1, 0, 0, 0, 0, 0]
+    let modified: [UInt32] = [0, 0, 2, 1, 2, 1]
+    let counts: [UInt16] = [0, 0, 1, 3, 1, 17]
+    let kinds: [UInt8] = [2, 0, 0, 0, 0, 0]
+    var data = Data()
+    header.withUnsafeBytes { data.append(contentsOf: $0) }
+    parents.withUnsafeBytes { data.append(contentsOf: $0) }
+    modified.withUnsafeBytes { data.append(contentsOf: $0) }
+    counts.withUnsafeBytes { data.append(contentsOf: $0) }
+    lastOpened?.withUnsafeBytes { data.append(contentsOf: $0) }
+    data.append(contentsOf: kinds)
+    data.append(contentsOf: (filenames.joined(separator: "\0") + "\0").utf8)
+    try! data.write(to: savedFile)
+}
+
+writeOpenHistory()
+let openHistory = FileIndex(root: root)
+check(openHistory.load(from: savedFile), "the previous index format still loads")
+check(openHistory.search("melody").first == root + "/melody-b.mp3", "opens with unknown dates still count")
+openHistory.save(to: savedFile)
+check(openHistory.load(from: savedFile) && openHistory.search("melody").first == root + "/melody-b.mp3",
+      "the old open counts survive saving in the new format")
+
+let now = Date().timeIntervalSince1970
+let recent = UInt32(now - 300)
+let old = UInt32(now - 14 * 86_400)
+writeOpenHistory(lastOpened: [0, 0, recent, old, recent, old])
+check(openHistory.load(from: savedFile), "the index loads saved open dates")
+check(openHistory.search("melody").first == root + "/melody-a.mp3", "one recent open beats three older opens")
+check(openHistory.search("track").first == root + "/track-b.mp3", "seventeen older opens beat one recent open")
+
+// Refresh removes the first child. Saving now shifts the remaining entries to new positions.
+for name in ["melody-a.mp3", "melody-b.mp3", "track-a.mp3", "track-b.mp3"] { make(name) }
+openHistory.refresh([root])
+openHistory.save(to: savedFile)
+let savedHistory = FileIndex(root: root)
+check(savedHistory.load(from: savedFile) && savedHistory.search("melody").first == root + "/melody-a.mp3"
+      && savedHistory.search("track").first == root + "/track-b.mp3", "open counts and dates stay with their files after saving")
+
 // "after reload.txt" was added without telling `index`, as when macOS drops its change events.
 try! FileManager.default.removeItem(atPath: root + "/Documents/new report.txt")
 try! FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(10)], ofItemAtPath: root + "/Documents")  // later than the check above set
@@ -106,11 +149,22 @@ check(index.search("after reload").count == 1 && names("new report").isEmpty, "r
 let apps = root + "/Zebra"
 make("Zebra/Calculator.app/Contents/Info.plist")
 make("Zebra/Utilities/Terminal.app/Contents/Info.plist")
+make("Zebra/Chess.app/Contents/Info.plist")
+make("Zebra/Google Chrome.app/Contents/Info.plist")
 let withApps = FileIndex(root: root + "/Documents", otherRoots: [apps])
 withApps.rebuild()
 let appNames = { (query: String) in withApps.search(query).map { URL(fileURLWithPath: $0).lastPathComponent } }
 check(appNames("calc") == ["Calculator.app"] && appNames("terminal") == ["Terminal.app"], "apps in another root are found, but not their insides")
 check(appNames("taiga") == ["taiga notes.txt"], "the root is still searched")
+check(appNames("ch").first == "Chess.app", "the stronger text match leads before either app is opened")
+withApps.recordOpen(apps + "/Google Chrome.app")
+check(appNames("ch").first == "Google Chrome.app", "one open promotes an app that matches at a word start")
+withApps.recordOpen(apps + "/Chess.app")
+withApps.recordOpen(apps + "/Chess.app")
+check(appNames("ch").first == "Chess.app", "the more frequently opened app ranks first")
+withApps.recordOpen(apps + "/Google Chrome.app")
+withApps.recordOpen(apps + "/Google Chrome.app")
+check(appNames("ch").first == "Google Chrome.app", "the higher open count can beat a stronger text match")
 make("Documents/calc.txt")
 withApps.refresh([root + "/Documents"])
 check(appNames("calc") == ["Calculator.app", "calc.txt"], "an app ranks above even a file named just what was typed")
@@ -119,10 +173,14 @@ withApps.refresh([root + "/Documents"])
 check(appNames("app").first == "app ideas.txt", "every app ends in .app, but that alone does not put apps first")
 check(appNames("zebra calc").isEmpty, "another root's own path does not count as a folder above")
 make("Zebra/Notes.app/Contents/Info.plist")
+make("Zebra/Chrome.app/Contents/Info.plist")
 withApps.refresh([apps])
 check(appNames("notes app") == ["Notes.app"], "a new app shows up when its folder changes")
+check(appNames("chrome") == ["Chrome.app", "Google Chrome.app"], "an exact app name outranks a more frequently opened word match")
 withApps.save(to: savedFile)
-check(FileIndex(root: root + "/Documents", otherRoots: [apps]).load(from: savedFile), "a saved index with other roots loads back")
+let reloadedWithApps = FileIndex(root: root + "/Documents", otherRoots: [apps])
+check(reloadedWithApps.load(from: savedFile), "a saved index with other roots loads back")
+check(reloadedWithApps.search("ch").first == apps + "/Google Chrome.app", "app ranking remembers opens after reloading the index")
 check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved index with different roots is refused, so it is built again")
 
 exit(failures == 0 ? 0 : 1)

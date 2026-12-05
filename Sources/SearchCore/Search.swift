@@ -2,15 +2,21 @@ import Foundation
 
 private struct Match {
     let index: Int
-    let score: Int
-    let opens: UInt16
+    let score: Score
+    let frecency: UInt32
     let modified: UInt32
+}
+
+private struct Score {
+    var relevance = 0
+    var detail: Int
 }
 
 extension FileIndex {
     /// Paths that match every word typed, best first. See `score` for the rules.
     public func search(_ text: String, limit: Int = 50) -> [String] {
         guard !words(in: text).isEmpty else { return [] }
+        let now = OpenHistory.now
         // Split the list into chunks, score them on every core, keep each chunk's best, then merge.
         // Each chunk makes its own words: cores that share an array slow each other down by counting references to it.
         let chunks = ProcessInfo.processInfo.activeProcessorCount * 4
@@ -20,10 +26,12 @@ extension FileIndex {
                 let range = (entries.count * chunk / chunks)..<(entries.count * (chunk + 1) / chunks)
                 let words = words(in: text).map(TypedWord.init)
                 let entries = self.entries
-                let opens = self.opens
+                let openHistory = self.openHistory
                 let found = self.text.withUnsafeBufferPointer { text in
-                    range.compactMap { i in
-                        score(i, words, entries, text).map { Match(index: i, score: $0, opens: opens[Int32(i)] ?? 0, modified: entries[i].modified) }
+                    range.compactMap { i -> Match? in
+                        guard let score = score(i, words, entries, text) else { return nil }
+                        let frecency = openHistory[Int32(i)]?.frecency(at: now) ?? 0
+                        return Match(index: i, score: score, frecency: frecency, modified: entries[i].modified)
                     }
                 }
                 bestPerChunk[chunk] = Array(found.sorted(by: ranksHigher).prefix(limit))
@@ -36,10 +44,11 @@ extension FileIndex {
         text.split(whereSeparator: { $0 == " " || $0 == "/" }).map { searchKey(String($0)) }
     }
 
-    /// Higher score first, then the one you opened most, then the most recently modified, then index order so results never shuffle.
+    /// Open history can outweigh name and path details when matches have the same relevance.
     private func ranksHigher(_ a: Match, _ b: Match) -> Bool {
-        if a.score != b.score { return a.score > b.score }
-        if a.opens != b.opens { return a.opens > b.opens }
+        if a.score.relevance != b.score.relevance { return a.score.relevance > b.score.relevance }
+        if a.frecency != b.frecency { return a.frecency > b.frecency }
+        if a.score.detail != b.score.detail { return a.score.detail > b.score.detail }
         if a.modified != b.modified { return a.modified > b.modified }
         return a.index < b.index
     }
@@ -51,7 +60,7 @@ extension FileIndex {
     ///    or with typos ("tsiga" finds taiga, 1 typo for words of 4+ letters, 2 for 8+). Fewest jumps and typos first.
     /// At least one word must match the name. Each way down costs rank, so plain matches always come first.
     /// Among plain matches, apps come first.
-    private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry], _ text: Key) -> Int? {
+    private func score(_ index: Int, _ words: [TypedWord], _ entries: [Entry], _ text: Key) -> Score? {
         let entry = entries[index]
         guard !entry.isGone, entry.parent >= 0,
               words.contains(where: { $0.mightBeIn(entry.letters, typos: $0.maxTypos) }) else { return nil }
@@ -59,12 +68,12 @@ extension FileIndex {
         let nameCosts = words.map { nameCost($0, entry.letters, key) }
         guard nameCosts.contains(where: { $0 != nil }) else { return nil }  // checked before any slower folder walk
 
-        var score = -key.count - 10 * Int(entry.depth)
+        var score = Score(detail: -key.count - 10 * Int(entry.depth))
         for (w, nameCost) in nameCosts.enumerated() where nameCost != 0 {
             if folderAbove(entry, holds: words[w].bytes, entries, text) {
-                score -= 1000
+                score.relevance -= 1000
             } else if let nameCost {
-                score -= nameCost
+                score.relevance -= nameCost
             } else {
                 return nil
             }
@@ -75,12 +84,13 @@ extension FileIndex {
         let positions = plain.map { find(words[$0].bytes, in: key)! }  // where each plain word starts
         let word = words[firstPlain].bytes
         let first = positions[0]
-        if key.elementsEqual(word) || key.starts(with: word + [46]) { score += 3000 }  // "report" or "report.pdf"
-        let startsWord = first == 0 || !isLetter(key[first - 1])
+        if key.elementsEqual(word) || key.starts(with: word + [46]) { score.relevance += 3000 }  // "report" or "report.pdf"
         let isApp = entry.isFolder && key.reversed().starts(with: ".app".utf8.reversed())
-        if isApp && startsWord && first < key.count - 4 { score += 4000 }  // apps first, like Spotlight, but not for "a" in ".app"
-        if first == 0 { score += 2000 } else if startsWord { score += 1000 }
-        if positions == positions.sorted() { score += 500 }
+        let startsNameWord = (first == 0 || !isLetter(key[first - 1])) && (!isApp || first < key.count - 4)
+        if startsNameWord { score.relevance += 1000 }
+        if isApp && startsNameWord { score.relevance += 4000 }  // the bundle extension does not count as an app name
+        if first == 0 { score.detail += 1000 }
+        if positions == positions.sorted() { score.detail += 500 }
         return score
     }
 
