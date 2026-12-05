@@ -47,7 +47,10 @@ public final class LiveIndex {
     }
 
     public func recordOpen(_ path: String) {
-        queue.async { [self] in index.recordOpen(path) }
+        queue.async { [self] in
+            index.recordOpen(path)
+            index.save(to: savedFile)  // about 80 ms; a crash or force quit would otherwise forget every open since launch
+        }
     }
 
     public func save() {
