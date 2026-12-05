@@ -1,0 +1,89 @@
+import Foundation
+
+/// Finds a file from a description ("paper that mentions bitter lesson") with the first pass over every indexed file.
+/// Each file outside git repos is read and summarized once, then kept until it changes, in memory and on disk.
+/// Files in repos count by their path, which is cheap to redo each time. Call from one queue at a time.
+public final class SmartSearch {
+    private let firstPass: FirstPass
+    private let home: String
+    private let reader = FileTextReader()
+    private var summaries: [String: FileSummary] = [:]
+    private var unsaved = false
+
+    /// Throws when the blink-8M files are not in `modelFolder`.
+    public init(modelFolder: URL, home: String) throws {
+        firstPass = FirstPass(embedding: try StaticEmbedding(folder: modelFolder.appendingPathComponent("blink-8M")))
+        self.home = home
+    }
+
+    /// The best files for the description, best first. Nil if cancelled partway.
+    public func search(_ description: String, among files: [(path: String, modified: Date, inRepo: Bool)],
+                       isCancelled: () -> Bool = { false }) -> [String]? {
+        guard let summaries = summarize(files, isCancelled: isCancelled) else { return nil }
+        return firstPass.top(description, in: summaries).map { files[$0].path }
+    }
+
+    /// Reads files that are new or changed since the last search, so the first search does not wait for them.
+    public func update(_ files: [(path: String, modified: Date, inRepo: Bool)]) {
+        _ = summarize(files, isCancelled: { false })
+    }
+
+    /// Keeps a saved copy only if it is from this format and model; otherwise files are read again.
+    public func load(from url: URL) {
+        summaries = SavedSummaries.load(from: url, dimension: firstPass.embedding.dimension) ?? [:]
+    }
+
+    /// Writes only when something changed since the last save.
+    public func save(to url: URL) {
+        guard unsaved else { return }
+        SavedSummaries.save(summaries, dimension: firstPass.embedding.dimension, to: url)
+        unsaved = false
+    }
+
+    /// Reads and summarizes files not seen before, on every core. Files no longer listed are forgotten.
+    private func summarize(_ files: [(path: String, modified: Date, inRepo: Bool)], isCancelled: () -> Bool) -> [FileSummary]? {
+        let known = summaries
+        var found = [FileSummary?](repeating: nil, count: files.count)
+        found.withUnsafeMutableBufferPointer { found in
+            DispatchQueue.concurrentPerform(iterations: files.count) { i in
+                guard !isCancelled() else { return }
+                let (path, modified, inRepo) = files[i]
+                if !inRepo, let cached = known[path], cached.modified == modified {
+                    found[i] = cached
+                    return
+                }
+                let text = inRepo ? "" : autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.textCharacters) ?? "" }
+                let label = path.hasPrefix(home + "/") ? String(path.dropFirst(home.count + 1)) : path
+                found[i] = firstPass.summary(path: label, text: text, modified: modified, inRepo: inRepo)
+            }
+        }
+        let finished = !isCancelled()
+        var kept = finished ? [:] : known
+        for i in files.indices where !files[i].inRepo {
+            if let summary = found[i] { kept[files[i].path] = summary }
+        }
+        unsaved = unsaved || kept.count != known.count || kept.contains { known[$0.key]?.modified != $0.value.modified }
+        summaries = kept
+        return finished ? found.map { $0! } : nil
+    }
+}
+
+/// A flag one thread sets to stop work running on others.
+public final class CancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    public init() {}
+
+    public var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    public func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
+    }
+}

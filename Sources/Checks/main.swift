@@ -187,4 +187,91 @@ check(reloadedWithApps.load(from: savedFile), "a saved index with other roots lo
 check(reloadedWithApps.search("ch").first == apps + "/Google Chrome.app", "app ranking remembers opens after reloading the index")
 check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved index with different roots is refused, so it is built again")
 
+// Described search's first pass.
+check(stems(in: "tires") == stems(in: "tire") && stems(in: "studies") == stems(in: "study"), "plural words meet their singular")
+check(stems(in: "the file about a doc").isEmpty, "filler and short words are not searched")
+check(fused([[1, 2, 3], [3, 4]]) == [3, 1, 2, 4], "fusion favors files in both lists, then keeps first-seen order on ties")
+let older = Date(timeIntervalSince1970: 1_000_000), newer = Date(timeIntervalSince1970: 2_000_000)
+let inRepo = FileSummary(modified: newer, inRepo: true, words: stems(in: "budget tracker"), vector: [1, 0])
+let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.6, 0.8])
+check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
+check(FirstPass.rankBySimilarity([1, 0], [inRepo, outside]) == [1], "files in git repos are left out of the similarity list")
+let common = FileSummary(modified: newer, inRepo: false, words: stems(in: "receipt new"), vector: [])
+let rare = FileSummary(modified: older, inRepo: false, words: stems(in: "tire"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "receipt for new tires")), [common, common, common, rare]).first == 3,
+      "a rare shared word beats two common ones")
+let inBody = FileSummary(modified: newer, inRepo: false, words: stems(in: "notes resume"), nameWords: stems(in: "notes"), vector: [])
+let inName = FileSummary(modified: older, inRepo: false, words: stems(in: "maria resume"), nameWords: stems(in: "resume"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "resume")), [inBody, inName, common]) == [1, 0], "a word in the file name beats the same word in the text")
+
+make("repos/real/.git/HEAD")
+make("repos/real/notes.txt")
+make("repos/plain/notes.txt")
+make("repos/worktree/notes.txt")
+let repoIndex = FileIndex(root: root + "/repos")
+repoIndex.rebuild()
+make("repos/worktree/.git", "gitdir: elsewhere")  // the crawl skips a folder holding a .git file, so it is added after
+let repoFlags = Dictionary(uniqueKeysWithValues: repoIndex.files(home: root + "/repos").map { ($0.path, $0.inRepo) })
+check(repoFlags == [root + "/repos/real/notes.txt": true, root + "/repos/plain/notes.txt": false, root + "/repos/worktree/notes.txt": true],
+      "files below a .git folder or a .git file (worktree, submodule) count as in a repo")
+
+make("code/main.py", "total = sum(budget)")
+make("code/photo.png", "budget")
+check(FileTextReader().text(at: root + "/code/main.py", maxCharacters: 100) == "total = sum(budget)", "code files are read as text")
+check(FileTextReader().text(at: root + "/code/photo.png", maxCharacters: 100) == nil, "images are not read")
+
+let summariesFile = URL(fileURLWithPath: root + "/summaries.bin")
+let summaries = [
+    "/x/a.txt": FileSummary(modified: older, inRepo: false, words: stems(in: "budget report"), nameWords: stems(in: "a.txt"), vector: [0.5, -0.25]),
+    "/x/é.txt": FileSummary(modified: newer, inRepo: false, words: [], nameWords: stems(in: "é.txt"), vector: [1, 0]),
+    "/x/repo/main.py": FileSummary(modified: newer, inRepo: true, words: stems(in: "main"), vector: []),
+]
+SavedSummaries.save(summaries, dimension: 2, to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == summaries.filter { !$0.value.inRepo },
+      "summaries of files outside repos load back as saved")
+check(SavedSummaries.load(from: summariesFile, dimension: 3) == nil, "summaries saved for another model are not used")
+let savedSummaries = try! Data(contentsOf: summariesFile)
+try! savedSummaries.dropLast().write(to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a cut-short summaries file is not used")
+var oldFormat = savedSummaries
+oldFormat[0] = 0
+try! oldFormat.write(to: summariesFile)
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a summaries file in an older format is not used")
+
+let blinkFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TinyFind/models/blink-8M")
+if let blink = try? StaticEmbedding(folder: blinkFolder) {
+    // Token ids and similarities from Python model2vec 0.10.0 (StaticModel.encode), with unknown tokens removed.
+    let expectedIDs: [String: [Int]] = [
+        "Café résumé naïve": [16439, 13063, 15564],
+        "hello[UNK]world": [7102, 2297],
+        "中文字符 test": [696, 839, 789, 2273],
+        "ﬁ ligature Ⅻ": [969, 24441, 18475, 1656],
+        "tab\there\u{0}\u{200B}zero": [5641, 2242, 21126],
+        "Σίσυφος ΟΔΟΣ": [167, 1047, 1078, 1051, 1365, 1050, 1155, 163, 1185, 1050, 1078],
+    ]
+    check(expectedIDs.allSatisfy { blink.tokenIDs(for: $0.key) == $0.value }, "blink-8M tokens match the Python tokenizer")
+    let cosine = { (a: String, b: String) in zip(blink.vector(for: a), blink.vector(for: b)).reduce(Float(0)) { $0 + $1.0 * $1.1 } }
+    check(abs(cosine("Café résumé naïve", "resume best fitting a backend role") - 0.31048) < 0.0001
+          && abs(cosine("resume best fitting a backend role", "Documents/Resume_final_v3.pdf\nMaria Lopez, CPhT") - 0.23775) < 0.0001,
+          "blink-8M similarities match Python")
+
+    make("notes/a.txt", "budget")
+    make("notes/b.txt", "garden")
+    let (a, b) = (root + "/notes/a.txt", root + "/notes/b.txt")
+    let firstRun = try! SmartSearch(modelFolder: blinkFolder.deletingLastPathComponent(), home: root)
+    firstRun.load(from: summariesFile)
+    _ = firstRun.search("budget", among: [(a, older, false), (b, older, false)])
+    firstRun.save(to: summariesFile)
+    check(SavedSummaries.load(from: summariesFile, dimension: blink.dimension)?.keys.sorted() == [a, b],
+          "described search saves what it read, even after finding an unusable file")
+    let secondRun = try! SmartSearch(modelFolder: blinkFolder.deletingLastPathComponent(), home: root)
+    secondRun.load(from: summariesFile)
+    _ = secondRun.search("budget", among: [(a, newer, false)])
+    secondRun.save(to: summariesFile)
+    let afterChange = SavedSummaries.load(from: summariesFile, dimension: blink.dimension)
+    check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer, "a changed file is read again and a deleted one is dropped")
+} else {
+    print("skip blink-8M checks: no model in \(blinkFolder.path) (run scripts/get-models.sh)")
+}
+
 exit(failures == 0 ? 0 : 1)
