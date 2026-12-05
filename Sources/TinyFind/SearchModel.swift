@@ -6,6 +6,7 @@ final class SearchModel: ObservableObject {
     @Published var query = "" { didSet { search() } }
     @Published private(set) var results: [String] = []
     @Published var selected = 0
+    private(set) var pickedByMouse = false  // that row is under the mouse, so the list must not scroll to it
     @Published private(set) var status = "Indexing…"
 
     private let index: LiveIndex
@@ -31,6 +32,7 @@ final class SearchModel: ObservableObject {
         let text = query
         index.search(text) { [weak self] results in
             guard let self, text == self.query else { return }  // a newer search is on its way
+            self.pickedByMouse = false
             self.results = results
             self.selected = 0
             self.stillMouse = NSEvent.mouseLocation
@@ -38,6 +40,7 @@ final class SearchModel: ObservableObject {
     }
 
     func move(_ step: Int) {
+        pickedByMouse = false
         selected = max(0, min(selected + step, results.count - 1))
         stillMouse = NSEvent.mouseLocation
     }
@@ -45,6 +48,7 @@ final class SearchModel: ObservableObject {
     /// Only a moving mouse picks a row, not rows that appear or scroll under a resting one.
     func hover(_ row: Int) {
         guard NSEvent.mouseLocation != stillMouse, row != selected else { return }  // each change redraws the list
+        pickedByMouse = true
         selected = row
     }
 

@@ -69,7 +69,7 @@ struct SearchView: View {
                 .padding(8)
             }
             .frame(height: Self.listHeight(rows: min(model.results.count, 9)))
-            .onChange(of: model.selected) { _, index in scroller.scrollTo(index) }
+            .onChange(of: model.selected) { _, index in if !model.pickedByMouse { scroller.scrollTo(index) } }
         }
     }
 
