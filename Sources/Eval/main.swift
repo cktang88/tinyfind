@@ -4,6 +4,8 @@ import SearchCore
 // Checks the smart search against the Python eval. Usage:
 //   fseval firstpass <model folder> <dump.json> <queries.json>   share of queries whose answer the first pass keeps
 //   fseval parity <model folder> <dump.json> <queries.json> <python vectors.f32>   cosine between Swift and Python blink vectors
+//   fseval rerank <model folder> <dump.json> <queries.json> [no-dates]   first right and top 5 after LFM2.5-ColBERT and the date rules
+//   fseval colbertparity <model folder> <pairs.json>   token ids and MaxSim scores against sentence-transformers
 //   fseval readtime <model folder> <summaries file>   first described search over the home folder, with or without saved summaries
 //   fseval profile <model folder>   where the first described search spends its time
 
@@ -51,12 +53,11 @@ func inRepo(folder: String) -> Bool {
 
 func seconds(since start: Date) -> String { String(format: "%.1f s", Date().timeIntervalSince(start)) }
 
-let onHome = ["readtime", "profile"].contains(mode)
+let onHome = ["readtime", "profile", "colbertparity"].contains(mode)
 let docs = onHome ? [] : load([Doc].self, arguments[3])
 let queries = onHome ? [] : load([Query].self, arguments[4])
 
-switch mode {
-case "firstpass":
+func summarizeDocs() -> [FileSummary] {
     let start = Date()
     let repoFlags = docs.map { $0.path.hasPrefix("decoy") && inRepo(folder: (String($0.path.dropFirst(5)) as NSString).deletingLastPathComponent) }
     var summaries = [FileSummary?](repeating: nil, count: docs.count)
@@ -66,8 +67,51 @@ case "firstpass":
             summaries[i] = firstPass.summary(path: doc.path, text: doc.text, modified: doc.modified, inRepo: repoFlags[i])
         }
     }
-    let fresh = summaries.map { $0! }
-    print("summarized \(docs.count) texts in \(seconds(since: start)), \(fresh.filter(\.inRepo).count) in repos")
+    print("summarized \(docs.count) texts in \(seconds(since: start)), \(summaries.filter { $0!.inRepo }.count) in repos")
+    return summaries.map { $0! }
+}
+
+func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }
+
+switch mode {
+case "rerank":
+    let files = summarizeDocs()
+    let secondPass = SecondPass(colbert: try ColBERT(folder: modelFolder.appendingPathComponent("lfm2.5-colbert")))
+    let today = arguments.last == "no-dates" ? nil : ISO8601DateFormatter().date(from: "2026-12-04T00:00:00Z")
+    for round in ["cold", "warm"] {
+        for split in ["dev", "test"] {
+            let selected = queries.filter { $0.split == split }
+            var first = 0, top5 = 0, millis: [Double] = []
+            for query in selected {
+                let start = Date()
+                let top = firstPass.top(query.query, in: files)
+                let candidates = top.map { i in Candidate(path: docs[i].path, label: docs[i].path, modified: docs[i].modified) { docs[i].text } }
+                let order = try secondPass.order(query.query, candidates, today: today).map { docs[top[$0]].path }
+                millis.append(Date().timeIntervalSince(start) * 1000)
+                if query.expected.contains(order[0]) { first += 1 }
+                if order.prefix(5).contains(where: query.expected.contains) { top5 += 1 }
+            }
+            print(String(format: "%@ %@: first right %d/%d = %.1f%%, top 5 %d/%d = %.1f%%, median %.0f ms, max %.0f ms per query", round, split,
+                         first, selected.count, 100 * Double(first) / Double(selected.count), top5, selected.count,
+                         100 * Double(top5) / Double(selected.count), median(millis), millis.max()!))
+        }
+    }
+case "colbertparity":
+    struct Pair: Decodable { let query: String; let doc: String; let score: Float; let query_ids: [Int]; let doc_ids: [Int] }
+    let colbert = try ColBERT(folder: modelFolder.appendingPathComponent("lfm2.5-colbert"))
+    for pair in load([Pair].self, arguments[3]) {
+        let queryIDs = Array(([1, 64400] + colbert.tokenIDs(for: pair.query)).prefix(32))
+        let idsMatch = pair.query_ids == queryIDs + Array(repeating: 7, count: 32 - queryIDs.count)
+            && pair.doc_ids == Array(([1, 64401] + colbert.tokenIDs(for: pair.doc)).prefix(512))
+        let score = ColBERT.maxSim(try colbert.queryVectors(pair.query), try colbert.documentVectors(pair.doc))
+        print(String(format: "python %.4f swift %.4f diff %.4f ids %@", pair.score, score, score - pair.score, idsMatch ? "same" : "DIFFER"))
+        let swiftIDs = Array(([1, 64401] + colbert.tokenIDs(for: pair.doc)).prefix(512))
+        if let at = zip(pair.doc_ids, swiftIDs).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset {
+            print("  first doc id difference at \(at): python \(pair.doc_ids[at...].prefix(4)) swift \(swiftIDs[at...].prefix(4))")
+        }
+    }
+case "firstpass":
+    let fresh = summarizeDocs()
     let savedFile = FileManager.default.temporaryDirectory.appendingPathComponent("fseval-summaries.bin")
     SavedSummaries.save(Dictionary(zip(docs.map(\.path), fresh), uniquingKeysWith: { first, _ in first }), dimension: embedding.dimension, to: savedFile)
     let loaded = SavedSummaries.load(from: savedFile, dimension: embedding.dimension)!
@@ -116,14 +160,18 @@ case "readtime":
     let hadSaved = FileManager.default.fileExists(atPath: saved.path)
     var start = Date()
     let smart = try SmartSearch(modelFolder: modelFolder, home: home)
+    print("models loaded in \(seconds(since: start))")
     smart.load(from: saved)
     let files = index.files(home: home)
     _ = smart.search("paper that mentions bitter lesson", among: files)
     print("first described search \(hadSaved ? "with" : "without") saved summaries: \(seconds(since: start)) for \(files.count) files, \(files.filter { !$0.inRepo }.count) outside repos")
     start = Date()
     smart.save(to: saved)
-    let size = (try? FileManager.default.attributesOfItem(atPath: saved.path)[.size] as? Int) ?? 0
-    print("saved in \(seconds(since: start)): \(size / 1000) KB")
+    for file in [saved, saved.deletingLastPathComponent().appendingPathComponent("colbert.bin")] {
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
+        print("saved \(file.lastPathComponent): \(size / 1000) KB")
+    }
+    print("saving took \(seconds(since: start))")
     start = Date()
     _ = smart.search("tax return from last year", among: index.files(home: home))
     print("next search, files listed again: \(seconds(since: start))")
