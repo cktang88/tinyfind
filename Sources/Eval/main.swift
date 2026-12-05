@@ -109,8 +109,9 @@ case "parity":
 case "readtime":
     let saved = URL(fileURLWithPath: arguments[3])
     let appIndex = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TinyFind/index.bin")
-    let index = FileIndex(root: home)
-    if !index.load(from: appIndex) { index.rebuild() }
+    let index = FileIndex(root: home, otherRoots: ["/Applications", "/System/Applications"])  // as TinyFind opens it
+    print(index.load(from: appIndex) ? "loaded TinyFind's index.bin" : "built the index, as TinyFind's index.bin did not load")
+    if index.count == 0 { index.rebuild() }
     print("index has \(index.count) entries, footprint \(footprint()) MB")
     let hadSaved = FileManager.default.fileExists(atPath: saved.path)
     var start = Date()
