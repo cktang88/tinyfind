@@ -187,6 +187,34 @@ check(reloadedWithApps.load(from: savedFile), "a saved index with other roots lo
 check(reloadedWithApps.search("ch").first == apps + "/Google Chrome.app", "app ranking remembers opens after reloading the index")
 check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved index with different roots is refused, so it is built again")
 
+// The running app keeps its index in a LiveIndex. An open must reach the saved file without a clean quit.
+let liveFile = URL(fileURLWithPath: root + "/live.bin")
+let live = LiveIndex(root: root + "/Documents", otherRoots: [apps], savedFile: liveFile, modelFolder: URL(fileURLWithPath: root + "/no-models"))
+func waitForLiveIndex() {  // a search runs after everything queued before it
+    var searched = false
+    live.search("ch") { _ in searched = true }
+    while !searched { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
+}
+live.start()
+waitForLiveIndex()
+RunLoop.main.run(until: Date().addingTimeInterval(1))  // the save after replaying file events at start
+live.recordOpen(apps + "/Google Chrome.app")
+waitForLiveIndex()
+let afterKill = FileIndex(root: root + "/Documents", otherRoots: [apps])
+check(afterKill.load(from: liveFile) && afterKill.search("ch").first == apps + "/Google Chrome.app", "an open is saved right away, so a killed app still remembers it")
+
+let cursorFile = URL(fileURLWithPath: root + "/cursor.bin")
+let cursorIndex = FileIndex(root: root + "/Documents")
+cursorIndex.rebuild()
+let startID = cursorIndex.eventID
+cursorIndex.apply(FolderWatcher.Changes(folders: [], foldersToRescan: [root + "/Documents"], lastEventID: startID + 100))
+cursorIndex.apply(FolderWatcher.Changes(folders: [], lastEventID: startID + 200))
+cursorIndex.save(to: cursorFile)
+let afterCursorSave = FileIndex(root: root + "/Documents")
+check(afterCursorSave.load(from: cursorFile) && afterCursorSave.eventID == startID, "a save while lost changes wait for their rescan keeps the old event id, so the next start replays them")
+cursorIndex.refreshChangedFolders(under: [root + "/Documents"])
+check(cursorIndex.eventID == startID + 200, "the event id moves on once the lost changes are rescanned")
+
 // Described search's first pass.
 check(stems(in: "tires") == stems(in: "tire") && stems(in: "studies") == stems(in: "study"), "plural words meet their singular")
 check(stems(in: "the file about a doc").isEmpty, "filler and short words are not searched")
@@ -271,7 +299,7 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
     let afterChange = SavedSummaries.load(from: summariesFile, dimension: blink.dimension)
     check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer, "a changed file is read again and a deleted one is dropped")
 } else {
-    print("skip blink-8M checks: no model in \(blinkFolder.path) (run scripts/get-models.sh)")
+    print("skip blink-8M checks: no model in \(blinkFolder.path) (turn on described search in Settings)")
 }
 
 let today = ISO8601DateFormatter().date(from: "2026-12-04T12:00:00Z")!
@@ -329,7 +357,7 @@ if let colbert = try? ColBERT(folder: colbertFolder) {
     check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer,
           "a changed file is encoded again and a deleted one is dropped from the saved vectors")
 } else {
-    print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (run scripts/convert-colbert.py)")
+    print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (turn on described search in Settings)")
 }
 
 let d1Folder = blinkFolder.deletingLastPathComponent().appendingPathComponent("d1-2b")
@@ -363,5 +391,72 @@ if let json = try? Data(contentsOf: d1Folder.appendingPathComponent("tokenizer.j
 } else {
     print("skip d1 checks: no model in \(d1Folder.path) (run scripts/convert-d1.py)")
 }
+
+// Model downloads, from file URLs so no check goes online.
+import CryptoKit
+let modelsFolder = URL(fileURLWithPath: root + "/models")
+let sources = URL(fileURLWithPath: root + "/model sources")
+try! FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
+func pinned(_ name: String, _ text: String) -> ModelFile {
+    let data = Data(text.utf8)
+    try! data.write(to: sources.appendingPathComponent(name))
+    return ModelFile(path: "tiny/" + name, url: sources.appendingPathComponent(name).absoluteString,
+                     sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), size: Int64(data.count))
+}
+let vocab = pinned("vocab.txt", "hello world")
+let weights = pinned("weights.bin", "0123456789")
+let manifest = [vocab, weights]
+check(ModelFiles.missing(in: modelsFolder, manifest).map(\.path) == [vocab.path, weights.path], "files not downloaded yet are missing")
+
+func download(_ files: [ModelFile]) -> (error: Error?, progress: [Int64]) {
+    let finished = DispatchSemaphore(value: 0)
+    var result: (error: Error?, progress: [Int64]) = (nil, [])
+    let download = ModelDownload(folder: modelsFolder, files: files)
+    download.onProgress = { done, _ in result.progress.append(done) }
+    download.onFinish = { result.error = $0; finished.signal() }
+    download.start()
+    finished.wait()
+    return result
+}
+let firstDownload = download(manifest)
+check(firstDownload.error == nil && ModelFiles.missing(in: modelsFolder, manifest).isEmpty
+      && ModelFiles.bytesPresent(in: modelsFolder, manifest) == vocab.size + weights.size, "a download puts every file in place")
+check(!FileManager.default.fileExists(atPath: ModelFiles.partURL(for: weights, in: modelsFolder).path), "no .part file is left after a download")
+let installed = try! FileManager.default.attributesOfItem(atPath: modelsFolder.appendingPathComponent(vocab.path).path)[.modificationDate] as! Date
+check(download(manifest).progress.isEmpty, "files already in place with the right hash are not downloaded again")
+check((try! FileManager.default.attributesOfItem(atPath: modelsFolder.appendingPathComponent(vocab.path).path)[.modificationDate] as! Date) == installed,
+      "a file already in place is left alone")
+
+let wrongHash = ModelFile(path: "tiny/bad.bin", url: weights.url, sha256: String(repeating: "0", count: 64), size: weights.size)
+let wrongSize = ModelFile(path: "tiny/short.bin", url: weights.url, sha256: weights.sha256, size: weights.size + 1)
+for (file, what) in [(wrongHash, "hash"), (wrongSize, "size")] {
+    let error = download([file]).error
+    check(error?.localizedDescription == "\((file.path as NSString).lastPathComponent) did not match its checksum"
+          && !FileManager.default.fileExists(atPath: modelsFolder.appendingPathComponent(file.path).path)
+          && !FileManager.default.fileExists(atPath: ModelFiles.partURL(for: file, in: modelsFolder).path),
+          "a download with the wrong \(what) fails, is not saved, and its .part file is deleted")
+}
+try! Data("tampered".utf8).write(to: modelsFolder.appendingPathComponent(vocab.path))
+check(ModelFiles.missing(in: modelsFolder, manifest).map(\.path) == [vocab.path], "a changed file counts as missing")
+let missingSource = ModelFile(path: "tiny/gone.bin", url: sources.appendingPathComponent("gone.bin").absoluteString, sha256: vocab.sha256, size: vocab.size)
+check(download([missingSource]).error != nil, "a failed request reports an error")
+ModelFiles.remove(from: modelsFolder, manifest)
+check(ModelFiles.bytesPresent(in: modelsFolder, manifest) == 0, "remove deletes the downloaded files")
+try! Data("abc".utf8).write(to: modelsFolder.appendingPathComponent("tiny/other.bin"))
+ModelFiles.remove(from: modelsFolder, manifest)
+check(FileManager.default.fileExists(atPath: modelsFolder.appendingPathComponent("tiny/other.bin").path), "remove keeps files TinyFind did not download")
+check(ModelFiles.all.allSatisfy { $0.url.hasPrefix("https://huggingface.co/") && $0.url.contains("/resolve/") && $0.sha256.count == 64 && $0.size > 0 },
+      "every real model download is pinned with a hash and a size")
+
+// Name and described search modes.
+let off = SearchMode(smartSearchOn: false, describing: true)
+check(!off.showsSwitch && off.placeholder == "Search files" && off.description(in: "?tax form") == nil && off.description(in: "tax") == nil,
+      "with described search off, the switch is hidden and every query is a name search")
+var mode = SearchMode(smartSearchOn: true, describing: false)
+check(mode.showsSwitch && mode.placeholder == "Search files by name" && mode.description(in: "tax") == nil, "name mode searches names")
+check(mode.description(in: "?tax form") == "tax form", "a leading ? describes a file in name mode")
+mode.describing.toggle()
+check(mode.placeholder == "Describe a file" && mode.description(in: "tax form") == "tax form" && mode.description(in: "?tax") == "tax",
+      "describe mode treats every query as a description")
 
 exit(failures == 0 ? 0 : 1)

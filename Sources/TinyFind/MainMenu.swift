@@ -1,9 +1,10 @@
 import AppKit
 
-/// The usual shortcuts: ⌘X ⌘C ⌘V ⌘A ⌘Z in the search field, ⌘W to hide, ⌘H, ⌘Q.
+/// The usual shortcuts: ⌘X ⌘C ⌘V ⌘A ⌘Z in the search field, ⌘, for Settings, ⌘W to hide, ⌘H, ⌘Q.
 /// The menu bar never shows (no Dock icon), but macOS still looks up shortcuts here.
 func makeMainMenu() -> NSMenu {
     let appMenu = NSMenu()
+    appMenu.addItem(withTitle: "Settings…", action: #selector(AppDelegate.openSettings), keyEquivalent: ",")
     appMenu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
     appMenu.addItem(withTitle: "Hide TinyFind", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
     appMenu.addItem(withTitle: "Quit TinyFind", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")

@@ -73,10 +73,12 @@ public final class LiveIndex {
     }
 
     /// Reads new and changed files now, so the first described search does not wait for them.
-    public func prepareSmartSearch() {
+    /// `reload` loads the models again, for model files that were just downloaded.
+    public func prepareSmartSearch(reload: Bool = false) {
         queue.async { [self] in
             let files = index.files(home: index.root)
             contents.async { [self] in
+                if reload { smart = nil }
                 guard let smart = loadSmartSearch() else { return }
                 smart.update(files)
                 smart.save(to: savedSummaries)
@@ -100,7 +102,10 @@ public final class LiveIndex {
     }
 
     public func recordOpen(_ path: String) {
-        queue.async { [self] in index.recordOpen(path) }
+        queue.async { [self] in
+            index.recordOpen(path)
+            index.save(to: savedFile)  // about 80 ms; a crash or force quit would otherwise forget every open since launch
+        }
     }
 
     public func save() {
@@ -127,6 +132,7 @@ public final class LiveIndex {
         let wait = min(2, max(0, 60 - Date().timeIntervalSince(firstDrop)))
         let work = DispatchWorkItem(qos: .utility, flags: .enforceQoS) { [self] in
             index.refreshChangedFolders(under: Array(catchUpPaths))
+            index.save(to: savedFile)
             catchUpPaths = []
             firstDropTime = nil
             reportUpdate()

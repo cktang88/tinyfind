@@ -10,6 +10,10 @@ public final class FolderWatcher {
         public let lastEventID: FSEventStreamEventId
         public let historyLost: Bool  // macOS lost track of changes, so every folder needs checking
         public let historyDone: Bool  // everything that happened before the watch started has now been replayed
+
+        public init(folders: [String], foldersToRescan: [String] = [], lastEventID: FSEventStreamEventId, historyLost: Bool = false, historyDone: Bool = false) {
+            (self.folders, self.foldersToRescan, self.lastEventID, self.historyLost, self.historyDone) = (folders, foldersToRescan, lastEventID, historyLost, historyDone)
+        }
     }
 
     private var stream: FSEventStreamRef?
