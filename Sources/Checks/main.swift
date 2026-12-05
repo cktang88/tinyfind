@@ -36,6 +36,9 @@ defer { try? FileManager.default.removeItem(atPath: root) }
 make("Music/a/song.mp3")
 make("Music/b/song.mp3")
 try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: root + "/Music/a/song.mp3")
+make("Music/kiwi old.txt")
+make("Music/kiwi plum newer.md")
+try! FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -3600)], ofItemAtPath: root + "/Music/kiwi old.txt")
 
 let index = FileIndex(root: root)
 index.rebuild()
@@ -51,6 +54,7 @@ check(names("report old") == ["report-draft.txt"], "other words can match folder
 check(names("documents/old/report") == ["report-draft.txt"], "a typed path works like words")
 check(names("report documents").first == "Report.pdf", "a closer, shorter name still ranks first through folders")
 check(index.search("song").first?.hasSuffix("/b/song.mp3") == true, "a tie goes to the most recently modified")
+check(names("kiwi") == ["kiwi plum newer.md", "kiwi old.txt"], "the last edited ranks above a shorter name when the match is as good")
 index.recordOpen(root + "/Music/a/song.mp3")
 check(index.search("song").first?.hasSuffix("/a/song.mp3") == true, "a tie goes first to the file you opened more")
 check(names("rprtpdf") == ["Report.pdf"], "fuzzy: letters in order with gaps match")

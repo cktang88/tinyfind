@@ -44,12 +44,12 @@ extension FileIndex {
         text.split(whereSeparator: { $0 == " " || $0 == "/" }).map { searchKey(String($0)) }
     }
 
-    /// Open history can outweigh name and path details when matches have the same relevance.
+    /// Among matches of the same relevance: the one you open more first, then the one edited last, then name and path details.
     private func ranksHigher(_ a: Match, _ b: Match) -> Bool {
         if a.score.relevance != b.score.relevance { return a.score.relevance > b.score.relevance }
         if a.frecency != b.frecency { return a.frecency > b.frecency }
-        if a.score.detail != b.score.detail { return a.score.detail > b.score.detail }
         if a.modified != b.modified { return a.modified > b.modified }
+        if a.score.detail != b.score.detail { return a.score.detail > b.score.detail }
         return a.index < b.index
     }
 
