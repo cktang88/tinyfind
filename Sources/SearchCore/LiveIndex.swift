@@ -11,12 +11,17 @@ public final class LiveIndex {
     private var index: FileIndex
     private var watcher: FolderWatcher?
     private var pendingSearch: DispatchWorkItem?  // main thread only
+    private let modelFolder: URL
+    private let contents = DispatchQueue(label: "content search", qos: .userInitiated)  // reading files never holds up the index
+    private var smart: SmartSearch?  // contents queue only, made at the first described search
+    private var contentSearch: CancelFlag?  // main thread only
     private var catchUp: DispatchWorkItem?  // index queue only, like the two below
     private var catchUpPaths: Set<String> = []
     private var firstDropTime: Date?
 
-    public init(root: String, otherRoots: [String], savedFile: URL) {
+    public init(root: String, otherRoots: [String], savedFile: URL, modelFolder: URL) {
         self.savedFile = savedFile
+        self.modelFolder = modelFolder
         index = FileIndex(root: root, otherRoots: otherRoots)
     }
 
@@ -37,13 +42,38 @@ public final class LiveIndex {
 
     /// Call on the main thread. A search still waiting in the queue is cancelled, so only the latest one runs.
     public func search(_ text: String, then deliver: @escaping ([String]) -> Void) {
-        pendingSearch?.cancel()
+        cancelSearches()
         let search = DispatchWorkItem { [self] in
             let results = index.search(text)
             DispatchQueue.main.async { deliver(results) }
         }
         pendingSearch = search
         queue.async(execute: search)
+    }
+
+    /// Finds files from a description, like "paper that mentions bitter lesson". Call on the main thread.
+    /// Delivers nil when the model files are missing. A newer search of either kind cancels it.
+    public func smartSearch(_ description: String, then deliver: @escaping ([String]?) -> Void) {
+        cancelSearches()
+        let cancelled = CancelFlag()
+        contentSearch = cancelled
+        let search = DispatchWorkItem { [self] in
+            let files = index.files()
+            contents.async { [self] in
+                if smart == nil { smart = try? SmartSearch(modelFolder: modelFolder, home: index.root) }
+                guard let smart else { return DispatchQueue.main.async { deliver(nil) } }
+                guard let results = smart.search(description, among: files, isCancelled: { cancelled.isCancelled }) else { return }
+                DispatchQueue.main.async { if !cancelled.isCancelled { deliver(results) } }
+            }
+        }
+        pendingSearch = search
+        queue.async(execute: search)
+    }
+
+    private func cancelSearches() {
+        pendingSearch?.cancel()
+        contentSearch?.cancel()
+        contentSearch = nil
     }
 
     public func recordOpen(_ path: String) {

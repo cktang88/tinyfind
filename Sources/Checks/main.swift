@@ -187,4 +187,39 @@ check(reloadedWithApps.load(from: savedFile), "a saved index with other roots lo
 check(reloadedWithApps.search("ch").first == apps + "/Google Chrome.app", "app ranking remembers opens after reloading the index")
 check(!FileIndex(root: root + "/Documents").load(from: savedFile), "a saved index with different roots is refused, so it is built again")
 
+// Described search's first pass.
+check(stems(in: "tires") == stems(in: "tire") && stems(in: "studies") == stems(in: "study"), "plural words meet their singular")
+check(stems(in: "the file about a doc").isEmpty, "filler and short words are not searched")
+check(fused([[1, 2, 3], [3, 4]]) == [3, 1, 2, 4], "fusion favors files in both lists, then keeps first-seen order on ties")
+let older = Date(timeIntervalSince1970: 1_000_000), newer = Date(timeIntervalSince1970: 2_000_000)
+let inRepo = FileSummary(modified: newer, inRepo: true, words: stems(in: "budget tracker"), vector: [1, 0])
+let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.6, 0.8])
+check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
+check(FirstPass.rankBySimilarity([1, 0], [inRepo, outside]) == [1], "files in git repos are left out of the similarity list")
+
+make("code/main.py", "total = sum(budget)")
+make("code/photo.png", "budget")
+check(FileTextReader().text(at: root + "/code/main.py", maxCharacters: 100) == "total = sum(budget)", "code files are read as text")
+check(FileTextReader().text(at: root + "/code/photo.png", maxCharacters: 100) == nil, "images are not read")
+
+let blinkFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TinyFind/models/blink-8M")
+if let blink = try? StaticEmbedding(folder: blinkFolder) {
+    // Token ids and similarities from Python model2vec 0.10.0 (StaticModel.encode), with unknown tokens removed.
+    let expectedIDs: [String: [Int]] = [
+        "Café résumé naïve": [16439, 13063, 15564],
+        "hello[UNK]world": [7102, 2297],
+        "中文字符 test": [696, 839, 789, 2273],
+        "ﬁ ligature Ⅻ": [969, 24441, 18475, 1656],
+        "tab\there\u{0}\u{200B}zero": [5641, 2242, 21126],
+        "Σίσυφος ΟΔΟΣ": [167, 1047, 1078, 1051, 1365, 1050, 1155, 163, 1185, 1050, 1078],
+    ]
+    check(expectedIDs.allSatisfy { blink.tokenIDs(for: $0.key) == $0.value }, "blink-8M tokens match the Python tokenizer")
+    let cosine = { (a: String, b: String) in zip(blink.vector(for: a), blink.vector(for: b)).reduce(Float(0)) { $0 + $1.0 * $1.1 } }
+    check(abs(cosine("Café résumé naïve", "resume best fitting a backend role") - 0.31048) < 0.0001
+          && abs(cosine("resume best fitting a backend role", "Documents/Resume_final_v3.pdf\nMaria Lopez, CPhT") - 0.23775) < 0.0001,
+          "blink-8M similarities match Python")
+} else {
+    print("skip blink-8M checks: no model in \(blinkFolder.path) (run scripts/get-models.sh)")
+}
+
 exit(failures == 0 ? 0 : 1)
