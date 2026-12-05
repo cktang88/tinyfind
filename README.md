@@ -83,7 +83,7 @@ TinyFind also has a menu bar icon with Open, Settings and Quit. To use <kbd>⌥<
 
 ## 🔮 Described search (opt-in)
 
-Remember what a file says but not its name? Turn on **Described search** in Settings. TinyFind downloads the small blink-8M model (31 MB, from Hugging Face, checked against a pinned SHA-256).
+Remember what a file says but not its name? Turn on **Described search** in Settings. TinyFind downloads two models from Hugging Face (743 MB), each checked against a pinned SHA-256: minishlab's blink-8M and LiquidAI's [LFM2.5-ColBERT-350M](https://huggingface.co/LiquidAI/LFM2.5-ColBERT-350M) ([LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM2.5-ColBERT-350M/blob/main/LICENSE)).
 
 Then press <kbd>Tab</kbd> or click the button at the end of the search bar to switch to describing, and describe the file. Or start a search with <kbd>?</kbd>:
 
@@ -91,15 +91,7 @@ Then press <kbd>Tab</kbd> or click the button at the end of the search bar to sw
 ?paper that mentions bitter lesson
 ```
 
-TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning.
-
-For better ranking, also convert LiquidAI's LFM2.5-ColBERT-350M to Core ML (downloads about 700 MB, needs [uv](https://docs.astral.sh/uv/)):
-
-```sh
-uv run --with torch --with transformers --with coremltools --with safetensors scripts/convert-colbert.py
-```
-
-TinyFind then reorders the best 50 files with it, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only.
+TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning with blink-8M. It then reorders the best 50 files with LFM2.5-ColBERT on the GPU, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only.
 
 ## 🛠️ Development
 

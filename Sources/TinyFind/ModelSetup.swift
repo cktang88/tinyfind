@@ -12,7 +12,8 @@ final class ModelSetup: ObservableObject {
     @Published private(set) var state = State.idle
     @Published private(set) var ready = false
     @Published private(set) var bytesOnDisk: Int64 = 0
-    var onReady: (() -> Void)?
+    /// Called when every file is in place; true when some were just downloaded, so loaded models should load again.
+    var onReady: ((Bool) -> Void)?
     private let folder: URL
     private var download: ModelDownload?
 
@@ -20,11 +21,16 @@ final class ModelSetup: ObservableObject {
         self.folder = folder
     }
 
-    static let downloadSize = ModelFiles.downloadable().map(\.size).reduce(0, +)
-
+    /// Checks the files off the main thread: hashing the big model takes a moment.
     func refresh() {
-        ready = ModelFiles.missing(in: folder).isEmpty
-        bytesOnDisk = ModelFiles.bytesPresent(in: folder)
+        DispatchQueue.global(qos: .userInitiated).async { [folder] in
+            let ready = ModelFiles.missing(in: folder).isEmpty
+            let bytes = ModelFiles.bytesPresent(in: folder)
+            DispatchQueue.main.async {
+                self.ready = ready
+                self.bytesOnDisk = bytes
+            }
+        }
     }
 
     func start() {
@@ -34,10 +40,10 @@ final class ModelSetup: ObservableObject {
             DispatchQueue.main.async { if self.download === download { self.state = .downloading(done: done, total: total) } }
         }
         download.onFinish = { error in
-            DispatchQueue.main.async { if self.download === download { self.finished(error) } }
+            DispatchQueue.main.async { if self.download === download { self.finished(error, downloaded: download.total > 0) } }
         }
         self.download = download
-        state = .downloading(done: 0, total: Self.downloadSize)
+        state = .downloading(done: 0, total: 0)
         download.start()
     }
 
@@ -53,10 +59,10 @@ final class ModelSetup: ObservableObject {
         refresh()
     }
 
-    private func finished(_ error: Error?) {
+    private func finished(_ error: Error?, downloaded: Bool) {
         download = nil
         state = error.map { .failed($0.localizedDescription) } ?? .idle
         refresh()
-        if error == nil { onReady?() }
+        if error == nil { onReady?(downloaded) }
     }
 }

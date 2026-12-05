@@ -73,10 +73,12 @@ public final class LiveIndex {
     }
 
     /// Reads new and changed files now, so the first described search does not wait for them.
-    public func prepareSmartSearch() {
+    /// `reload` loads the models again, for model files that were just downloaded.
+    public func prepareSmartSearch(reload: Bool = false) {
         queue.async { [self] in
             let files = index.files(home: index.root)
             contents.async { [self] in
+                if reload { smart = nil }
                 guard let smart = loadSmartSearch() else { return }
                 smart.update(files)
                 smart.save(to: savedSummaries)

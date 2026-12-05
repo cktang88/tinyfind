@@ -15,8 +15,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
         panel = SearchPanel(model: model)
-        models.onReady = { [model] in model.prepareSmartSearch() }
+        models.onReady = { [model] reload in model.prepareSmartSearch(reload: reload) }
         addStatusItem()
+        if SmartSearchSetting.isOn { models.start() }  // fetches files a newer TinyFind needs, or a download that was cut short
         registerHotKey()
         if CommandLine.arguments.contains("--self-test") {
             SelfTest(panel: panel, model: model).run()

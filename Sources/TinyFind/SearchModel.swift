@@ -31,7 +31,6 @@ final class SearchModel: ObservableObject {
             self?.search()
         }
         index.start()
-        if SmartSearchSetting.isOn { index.prepareSmartSearch() }
     }
 
     var mode: SearchMode { SearchMode(smartSearchOn: SmartSearchSetting.isOn, describing: describing) }
@@ -40,8 +39,8 @@ final class SearchModel: ObservableObject {
         if mode.showsSwitch { describing.toggle() }
     }
 
-    func prepareSmartSearch() {
-        index.prepareSmartSearch()
+    func prepareSmartSearch(reload: Bool) {
+        index.prepareSmartSearch(reload: reload)
     }
 
     func save() {

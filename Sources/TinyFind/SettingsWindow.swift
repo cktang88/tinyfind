@@ -1,4 +1,5 @@
 import AppKit
+import SearchCore
 import SwiftUI
 
 func makeSettingsWindow(models: ModelSetup) -> NSWindow {
@@ -18,7 +19,7 @@ private struct SettingsView: View {
         Form {
             Section {
                 Toggle("Described search", isOn: $smartSearch)
-                Text("Find a file by what it says. Downloads a \(megabytes(ModelSetup.downloadSize)) model from Hugging Face.")
+                Text("Find a file by what it says. Downloads \(megabytes(ModelFiles.size)) of models from Hugging Face: blink-8M, and LiquidAI's LFM2.5-ColBERT-350M under the LFM Open License v1.0.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if smartSearch {
@@ -45,7 +46,7 @@ private struct SettingsView: View {
         case .downloading(let done, let total):
             HStack {
                 ProgressView(value: Double(done), total: Double(max(total, 1)))
-                Text("\(megabytes(done)) of \(megabytes(total))").monospacedDigit().foregroundStyle(.secondary)
+                Text(total == 0 ? "Checking files…" : "\(megabytes(done)) of \(megabytes(total))").monospacedDigit().foregroundStyle(.secondary)
                 Button("Cancel") { smartSearch = false }
             }
         case .failed(let message):

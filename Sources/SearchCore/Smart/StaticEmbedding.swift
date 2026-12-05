@@ -36,17 +36,10 @@ public final class StaticEmbedding {
         tokenizer.ids(for: text)
     }
 
-    /// Safetensors: an 8-byte little-endian header size, a JSON header naming each tensor's type, shape and byte range, then the bytes.
     static func float32Tensor(named name: String, in data: Data) throws -> (shape: [Int], floats: [Float]) {
-        guard data.count >= 8 else { throw ModelError.unexpected("model.safetensors is too short") }
-        let headerSize = data.prefix(8).enumerated().reduce(0) { $0 | Int($1.element) << ($1.offset * 8) }
-        guard let header = try JSONSerialization.jsonObject(with: data.subdata(in: 8..<8 + headerSize)) as? [String: Any],
-              let tensor = header[name] as? [String: Any], tensor["dtype"] as? String == "F32",
-              let shape = tensor["shape"] as? [Int], let offsets = tensor["data_offsets"] as? [Int], offsets.count == 2
+        guard let tensor = try Safetensors.tensors(in: data)[name], tensor.dtype == "F32",
+              tensor.range.count == tensor.shape.reduce(4, *)
         else { throw ModelError.unexpected("model.safetensors has no float32 \(name)") }
-        let start = 8 + headerSize + offsets[0], end = 8 + headerSize + offsets[1]
-        guard end <= data.count, end - start == shape.reduce(4, *) else { throw ModelError.unexpected("\(name) has the wrong size") }
-        let floats = data.subdata(in: start..<end).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
-        return (shape, floats)
+        return (tensor.shape, data.subdata(in: tensor.range).withUnsafeBytes { Array($0.bindMemory(to: Float.self)) })
     }
 }

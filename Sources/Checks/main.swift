@@ -357,7 +357,7 @@ if let colbert = try? ColBERT(folder: colbertFolder) {
     check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer,
           "a changed file is encoded again and a deleted one is dropped from the saved vectors")
 } else {
-    print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (run scripts/convert-colbert.py)")
+    print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (turn on described search in Settings)")
 }
 
 // Model downloads, from file URLs so no check goes online.
@@ -365,17 +365,16 @@ import CryptoKit
 let modelsFolder = URL(fileURLWithPath: root + "/models")
 let sources = URL(fileURLWithPath: root + "/model sources")
 try! FileManager.default.createDirectory(at: sources, withIntermediateDirectories: true)
-func pinned(_ name: String, _ text: String, url: Bool = true) -> ModelFile {
+func pinned(_ name: String, _ text: String) -> ModelFile {
     let data = Data(text.utf8)
     try! data.write(to: sources.appendingPathComponent(name))
-    return ModelFile(path: "tiny/" + name, url: url ? sources.appendingPathComponent(name).absoluteString : "",
+    return ModelFile(path: "tiny/" + name, url: sources.appendingPathComponent(name).absoluteString,
                      sha256: SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), size: Int64(data.count))
 }
 let vocab = pinned("vocab.txt", "hello world")
 let weights = pinned("weights.bin", "0123456789")
-let notHosted = pinned("converted.bin", "abc", url: false)
-let manifest = [vocab, weights, notHosted]
-check(ModelFiles.missing(in: modelsFolder, manifest).map(\.path) == [vocab.path, weights.path], "files without a URL are never downloaded")
+let manifest = [vocab, weights]
+check(ModelFiles.missing(in: modelsFolder, manifest).map(\.path) == [vocab.path, weights.path], "files not downloaded yet are missing")
 
 func download(_ files: [ModelFile]) -> (error: Error?, progress: [Int64]) {
     let finished = DispatchSemaphore(value: 0)
@@ -411,10 +410,10 @@ let missingSource = ModelFile(path: "tiny/gone.bin", url: sources.appendingPathC
 check(download([missingSource]).error != nil, "a failed request reports an error")
 ModelFiles.remove(from: modelsFolder, manifest)
 check(ModelFiles.bytesPresent(in: modelsFolder, manifest) == 0, "remove deletes the downloaded files")
-try! Data("abc".utf8).write(to: modelsFolder.appendingPathComponent(notHosted.path))
+try! Data("abc".utf8).write(to: modelsFolder.appendingPathComponent("tiny/other.bin"))
 ModelFiles.remove(from: modelsFolder, manifest)
-check(FileManager.default.fileExists(atPath: modelsFolder.appendingPathComponent(notHosted.path).path), "remove keeps files TinyFind did not download")
-check(ModelFiles.all.allSatisfy { $0.url.isEmpty || $0.url.hasPrefix("https://huggingface.co/") && $0.sha256.count == 64 && $0.size > 0 },
+check(FileManager.default.fileExists(atPath: modelsFolder.appendingPathComponent("tiny/other.bin").path), "remove keeps files TinyFind did not download")
+check(ModelFiles.all.allSatisfy { $0.url.hasPrefix("https://huggingface.co/") && $0.url.contains("/resolve/") && $0.sha256.count == 64 && $0.size > 0 },
       "every real model download is pinned with a hash and a size")
 
 // Name and described search modes.
