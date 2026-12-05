@@ -100,7 +100,10 @@ public final class LiveIndex {
     }
 
     public func recordOpen(_ path: String) {
-        queue.async { [self] in index.recordOpen(path) }
+        queue.async { [self] in
+            index.recordOpen(path)
+            index.save(to: savedFile)  // about 80 ms; a crash or force quit would otherwise forget every open since launch
+        }
     }
 
     public func save() {
@@ -127,6 +130,7 @@ public final class LiveIndex {
         let wait = min(2, max(0, 60 - Date().timeIntervalSince(firstDrop)))
         let work = DispatchWorkItem(qos: .utility, flags: .enforceQoS) { [self] in
             index.refreshChangedFolders(under: Array(catchUpPaths))
+            index.save(to: savedFile)
             catchUpPaths = []
             firstDropTime = nil
             reportUpdate()

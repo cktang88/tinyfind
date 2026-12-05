@@ -45,6 +45,8 @@ public final class FileIndex {
     var folders: [Int: Int32] = [:]  // indexed folders by their path's hash, for applying changes; storing paths took 23 MB
     var openHistory: [Int32: OpenHistory] = [:]
     public internal(set) var eventID: FSEventStreamEventId = 0  // every file change up to this one is in the index
+    var appliedEventID: FSEventStreamEventId = 0  // ahead of eventID while lost changes wait for refreshChangedFolders
+    var missesChanges = false
 
     public init(root: String, otherRoots: [String] = []) {
         self.root = root
@@ -69,7 +71,9 @@ public final class FileIndex {
     /// Brings the index up to date with a batch of file system events. Lost history is LiveIndex's to handle.
     public func apply(_ changes: FolderWatcher.Changes) {
         refresh(changes.folders)
-        eventID = max(eventID, changes.lastEventID)
+        appliedEventID = max(appliedEventID, changes.lastEventID)
+        missesChanges = missesChanges || changes.historyLost || !changes.foldersToRescan.isEmpty
+        if !missesChanges { eventID = max(eventID, appliedEventID) }
     }
 
     func add(_ item: Item, parent: Int32) -> Int32 {
