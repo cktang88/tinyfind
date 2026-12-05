@@ -36,7 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem
     }
 
-    /// ⌥Space shows or hides the panel from any app. A Carbon hot key needs no Accessibility permission.
+    /// The shortcut shows or hides the panel from any app. A Carbon hot key needs no Accessibility permission.
     private func registerHotKey() {
         var events = [EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
                       EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased))]
@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GetEventKind(event) == UInt32(kEventHotKeyPressed) ? panel.shortcutPressed() : panel.shortcutReleased()
             return noErr
         }, 2, &events, Unmanaged.passUnretained(self).toOpaque(), nil)
-        // ⌘Space instead, like Spotlight, after `defaults write local.tinyfind CommandSpace -bool true` and turning Spotlight's shortcut off.
+        UserDefaults.standard.register(defaults: ["CommandSpace": true])
         let useCommand = UserDefaults.standard.bool(forKey: "CommandSpace")
         var hotKey: EventHotKeyRef?
         let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(useCommand ? cmdKey : optionKey), EventHotKeyID(signature: 0, id: 1),
