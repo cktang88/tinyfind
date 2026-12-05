@@ -5,6 +5,7 @@ import SearchCore
 final class SearchModel: ObservableObject {
     @Published var query = "" { didSet { search() } }
     @Published private(set) var results: [String] = []
+    private(set) var dates: [String: FileDates] = [:]  // read once per search, since rows redraw often
     @Published var selected = 0
     @Published private(set) var status = "Indexing…"
 
@@ -31,6 +32,7 @@ final class SearchModel: ObservableObject {
         let text = query
         index.search(text) { [weak self] results in
             guard let self, text == self.query else { return }  // a newer search is on its way
+            self.dates = Dictionary(results.map { ($0, FileDates(of: $0)) }, uniquingKeysWith: { first, _ in first })
             self.results = results
             self.selected = 0
             self.stillMouse = NSEvent.mouseLocation
@@ -60,5 +62,16 @@ final class SearchModel: ObservableObject {
         } else {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+struct FileDates {
+    let created: Date?
+    let edited: Date?
+
+    init(of path: String) {
+        let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+        created = values?.creationDate
+        edited = values?.contentModificationDate
     }
 }
