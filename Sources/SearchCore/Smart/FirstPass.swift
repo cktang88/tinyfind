@@ -1,16 +1,19 @@
 import Foundation
 
-/// What the first pass keeps about one file: its words and one blink vector, both from its path and the start of its text.
+/// What the first pass keeps about one file: its words and one blink vector, both from its path and the start of its text,
+/// and the words of its name alone.
 public struct FileSummary: Equatable {
     public let modified: Date
     public let inRepo: Bool
     let words: [UInt64]  // sorted stems, each packed into one number
+    let nameWords: [UInt64]
     let vector: [Float]
 
-    public init(modified: Date, inRepo: Bool, words: [UInt64], vector: [Float]) {
+    public init(modified: Date, inRepo: Bool, words: [UInt64], nameWords: [UInt64] = [], vector: [Float]) {
         self.modified = modified
         self.inRepo = inRepo
         self.words = Array(Set(words)).sorted()
+        self.nameWords = Array(Set(nameWords)).sorted()
         self.vector = vector
     }
 }
@@ -21,6 +24,7 @@ public struct FirstPass {
     public static let textCharacters = 3000
     static let listLength = 200
     static let fusionOffset = 60.0
+    static let nameBoost = 1.0
 
     let embedding: StaticEmbedding
 
@@ -31,11 +35,12 @@ public struct FirstPass {
     /// Files in git repos keep only their path words. The Python design ranked them below every other file in both lists,
     /// so with 200 files outside repos they never made the similarity list, and their text costs the most memory.
     public func summary(path: String, text: String, modified: Date, inRepo: Bool) -> FileSummary {
+        let nameWords = stems(in: (path as NSString).lastPathComponent)
         if inRepo {
-            return FileSummary(modified: modified, inRepo: true, words: stems(in: path), vector: [])
+            return FileSummary(modified: modified, inRepo: true, words: stems(in: path), nameWords: nameWords, vector: [])
         }
         let text = String(String.UnicodeScalarView(text.unicodeScalars.prefix(Self.textCharacters)))
-        return FileSummary(modified: modified, inRepo: false, words: stems(in: path + " " + text),
+        return FileSummary(modified: modified, inRepo: false, words: stems(in: path + " " + text), nameWords: nameWords,
                            vector: embedding.vector(for: path + "\n" + text))
     }
 
@@ -46,14 +51,23 @@ public struct FirstPass {
         return fused([byWords, bySimilarity]).prefix(keep).map { $0 }
     }
 
-    /// Files sharing any word: outside git repos first, then by how many words they share, then newest.
+    /// Files sharing any word: outside git repos first, then by score, then newest.
+    /// Each shared word scores log(files / files with that word), so rare words count more, and twice that in the file's name.
     public static func rankByWords(_ wanted: Set<UInt64>, _ files: [FileSummary]) -> [Int] {
         guard !wanted.isEmpty else { return [] }
         let wantedWords = Array(wanted)
-        let shared = files.map { file in wantedWords.filter { file.words.containsSorted($0) }.count }
-        return files.indices.filter { shared[$0] > 0 }.sorted { a, b in
+        let shared = files.map { file in wantedWords.filter { file.words.containsSorted($0) } }
+        var filesWith: [UInt64: Int] = [:]
+        for words in shared {
+            for word in words { filesWith[word, default: 0] += 1 }
+        }
+        let rarity = filesWith.mapValues { log(Double(files.count) / Double($0)) }
+        let score = files.indices.map { i in
+            shared[i].reduce(0.0) { $0 + rarity[$1]! * (files[i].nameWords.containsSorted($1) ? 1 + nameBoost : 1) }
+        }
+        return files.indices.filter { !shared[$0].isEmpty }.sorted { a, b in
             if files[a].inRepo != files[b].inRepo { return !files[a].inRepo }
-            if shared[a] != shared[b] { return shared[a] > shared[b] }
+            if score[a] != score[b] { return score[a] > score[b] }
             if files[a].modified != files[b].modified { return files[a].modified > files[b].modified }
             return a > b
         }.prefix(listLength).map { $0 }

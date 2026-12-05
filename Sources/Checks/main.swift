@@ -196,6 +196,13 @@ let inRepo = FileSummary(modified: newer, inRepo: true, words: stems(in: "budget
 let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.6, 0.8])
 check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
 check(FirstPass.rankBySimilarity([1, 0], [inRepo, outside]) == [1], "files in git repos are left out of the similarity list")
+let common = FileSummary(modified: newer, inRepo: false, words: stems(in: "receipt new"), vector: [])
+let rare = FileSummary(modified: older, inRepo: false, words: stems(in: "tire"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "receipt for new tires")), [common, common, common, rare]).first == 3,
+      "a rare shared word beats two common ones")
+let inBody = FileSummary(modified: newer, inRepo: false, words: stems(in: "notes resume"), nameWords: stems(in: "notes"), vector: [])
+let inName = FileSummary(modified: older, inRepo: false, words: stems(in: "maria resume"), nameWords: stems(in: "resume"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "resume")), [inBody, inName, common]) == [1, 0], "a word in the file name beats the same word in the text")
 
 make("repos/real/.git/HEAD")
 make("repos/real/notes.txt")
@@ -215,8 +222,8 @@ check(FileTextReader().text(at: root + "/code/photo.png", maxCharacters: 100) ==
 
 let summariesFile = URL(fileURLWithPath: root + "/summaries.bin")
 let summaries = [
-    "/x/a.txt": FileSummary(modified: older, inRepo: false, words: stems(in: "budget report"), vector: [0.5, -0.25]),
-    "/x/é.txt": FileSummary(modified: newer, inRepo: false, words: [], vector: [1, 0]),
+    "/x/a.txt": FileSummary(modified: older, inRepo: false, words: stems(in: "budget report"), nameWords: stems(in: "a.txt"), vector: [0.5, -0.25]),
+    "/x/é.txt": FileSummary(modified: newer, inRepo: false, words: [], nameWords: stems(in: "é.txt"), vector: [1, 0]),
     "/x/repo/main.py": FileSummary(modified: newer, inRepo: true, words: stems(in: "main"), vector: []),
 ]
 SavedSummaries.save(summaries, dimension: 2, to: summariesFile)
