@@ -234,6 +234,10 @@ check(FirstPass.rankByWords(Set(stems(in: "receipt for new tires")), [common, co
 let inBody = FileSummary(modified: newer, inRepo: false, words: stems(in: "notes resume"), nameWords: stems(in: "notes"), vector: [])
 let inName = FileSummary(modified: older, inRepo: false, words: stems(in: "maria resume"), nameWords: stems(in: "resume"), vector: [])
 check(FirstPass.rankByWords(Set(stems(in: "resume")), [inBody, inName, common]) == [1, 0], "a word in the file name beats the same word in the text")
+let surgeTitle = FileSummary(modified: newer, inRepo: false, words: stems(in: "surge"), nameWords: stems(in: "surge"), vector: [])
+let resumeAtSurge = FileSummary(modified: older, inRepo: false, words: stems(in: "resume surge"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "resume surge")), [surgeTitle, resumeAtSurge, inBody, inName, common]).first == 1,
+      "both search words beat a rarer single word in a file name")
 
 make("repos/real/.git/HEAD")
 make("repos/real/notes.txt")
@@ -329,6 +333,21 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
           "an exclusion does not remove a file containing a different word with the same search stem")
     check(firstRun.search("latest resume without surge -backend", among: candidates) == [],
           "described search applies each exclusion before reranking")
+
+    make("coverage/Surge.txt", "Platform engineering references and contact information.")
+    make("coverage/Resume 2026.txt", "Built the web platform at Surge while completing an internship.")
+    make("coverage/Resume 2024.txt", "Built developer tools and mentored new team members.")
+    make("coverage/Resume 2025.txt", "Maintained the billing system and wrote deployment guides.")
+    let coverageFiles = [("Surge.txt", newer), ("Resume 2026.txt", older), ("Resume 2024.txt", newer), ("Resume 2025.txt", newer)]
+        .map { (root + "/coverage/" + $0.0, $0.1, false) }
+    for query in ["resume with surge", "resume surge"] {
+        let results = firstRun.search(query, among: coverageFiles) ?? []
+        check(results.first == coverageFiles[1].0 && Set(results) == Set(coverageFiles.map { $0.0 }),
+              "\(query) puts the full word match first and keeps partial word matches")
+    }
+    let excludingInternship = firstRun.search("resume with surge without internship", among: coverageFiles) ?? []
+    check(Set(excludingInternship) == Set([coverageFiles[0].0, coverageFiles[2].0, coverageFiles[3].0]),
+          "an explicit exclusion still removes a full word match and leaves partial matches")
 } else {
     print("skip blink-8M checks: no model in \(blinkFolder.path) (turn on described search in Settings)")
 }

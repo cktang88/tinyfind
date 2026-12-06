@@ -47,12 +47,14 @@ public struct FirstPass {
 
     /// Indexes of the files that best fit the description, best first.
     public func top(_ description: String, in files: [FileSummary], keep: Int = keep) -> [Int] {
-        let byWords = Self.rankByWords(Set(stems(in: description)), files)
+        let wanted = Set(stems(in: description))
+        let byWords = Self.rankByWords(wanted, files)
         let bySimilarity = Self.rankBySimilarity(embedding.vector(for: description), files)
-        return fused([byWords, bySimilarity]).prefix(keep).map { $0 }
+        let byCoverage = Self.prioritizingWordCoverage(fused([byWords, bySimilarity]), wanted: wanted, in: files)
+        return Array(byCoverage.prefix(keep))
     }
 
-    /// Files sharing any word: outside git repos first, then by score, then newest.
+    /// Files sharing any word. Outside git repos, complete matches come first, then score and date decide.
     /// Each shared word scores log(files / files with that word), so rare words count more, and twice that in the file's name.
     public static func rankByWords(_ wanted: Set<UInt64>, _ files: [FileSummary]) -> [Int] {
         guard !wanted.isEmpty else { return [] }
@@ -66,12 +68,27 @@ public struct FirstPass {
         let score = files.indices.map { i in
             shared[i].reduce(0.0) { $0 + rarity[$1]! * (files[i].nameWords.containsSorted($1) ? 1 + nameBoost : 1) }
         }
-        return files.indices.filter { !shared[$0].isEmpty }.sorted { a, b in
+        let byScore = files.indices.filter { !shared[$0].isEmpty }.sorted { a, b in
             if files[a].inRepo != files[b].inRepo { return !files[a].inRepo }
             if score[a] != score[b] { return score[a] > score[b] }
             if files[a].modified != files[b].modified { return files[a].modified > files[b].modified }
             return a > b
-        }.prefix(listLength).map { $0 }
+        }
+        return Array(prioritizingWordCoverage(byScore, wanted: wanted, in: files).prefix(listLength))
+    }
+
+    /// Keep the ranked order within each group. Git repo entries are based on paths alone.
+    static func prioritizingWordCoverage(_ order: [Int], wanted: Set<UInt64>, in files: [FileSummary]) -> [Int] {
+        guard wanted.count > 1 else { return order }
+        var complete: [Int] = [], other: [Int] = []
+        for i in order {
+            if !files[i].inRepo && wanted.allSatisfy(files[i].words.containsSorted) {
+                complete.append(i)
+            } else {
+                other.append(i)
+            }
+        }
+        return complete + other
     }
 
     /// Files outside git repos by cosine similarity to the description.

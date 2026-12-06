@@ -75,9 +75,11 @@ public final class SmartSearch {
             }
         }
         guard let order = try? secondPass.order(positive, candidates) else { return top.map(\.path) }
-        guard let thirdPass, !isCancelled(), let decided = try? thirdPass.order(positive, candidates, after: order)
-        else { return order.map { top[$0].path } }
-        return decided.map { top[$0].path }
+        let decided = thirdPass.flatMap { ranker in
+            isCancelled() ? nil : try? ranker.order(positive, candidates, after: order)
+        } ?? order
+        let byCoverage = FirstPass.prioritizingWordCoverage(decided, wanted: Set(stems(in: positive)), in: ranked.map { summaries[$0] })
+        return byCoverage.map { top[$0].path }
     }
 
     private func label(_ path: String) -> String {
