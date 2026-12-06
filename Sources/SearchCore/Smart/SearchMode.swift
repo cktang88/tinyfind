@@ -1,26 +1,23 @@
-/// A plain name search, or a described search once that is turned on in Settings.
+/// A plain name search, or a described search when its models are ready and it is turned on.
 /// A query typed with a leading "?" is a description in either mode.
 public struct SearchMode: Equatable {
     public static let prefix: Character = "?"
-    public let smartSearchOn: Bool
+    public let canDescribe: Bool
     public var describing: Bool
 
-    public init(smartSearchOn: Bool, describing: Bool) {
-        self.smartSearchOn = smartSearchOn
+    public init(canDescribe: Bool, describing: Bool) {
+        self.canDescribe = canDescribe
         self.describing = describing
     }
 
-    /// The Name/Describe switch in the search bar shows only when described search is on.
-    public var showsSwitch: Bool { smartSearchOn }
-
     public var placeholder: String {
-        guard smartSearchOn else { return "Search files" }
+        guard canDescribe else { return "Search files" }
         return describing ? "Describe a file" : "Search files by name"
     }
 
     /// The description to search for, or nil for a name search.
     public func description(in query: String) -> String? {
-        guard smartSearchOn else { return nil }
+        guard canDescribe else { return nil }
         if query.first == Self.prefix { return String(query.dropFirst()) }
         return describing ? query : nil
     }

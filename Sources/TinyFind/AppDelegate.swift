@@ -5,8 +5,8 @@ import Carbon.HIToolbox
 let iCloudDrive = NSHomeDirectory() + "/Library/Mobile Documents/com~apple~CloudDocs"
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let model = SearchModel(root: NSHomeDirectory(), otherRoots: ["/Applications", "/System/Applications"]
-                                        + (FileManager.default.fileExists(atPath: iCloudDrive) ? [iCloudDrive] : []))
+    private lazy var model = SearchModel(root: NSHomeDirectory(), otherRoots: ["/Applications", "/System/Applications"]
+                                            + (FileManager.default.fileExists(atPath: iCloudDrive) ? [iCloudDrive] : []), models: models)
     private var panel: SearchPanel!
     private let models = ModelSetup(folder: SearchModel.modelFolder)
     private lazy var settingsWindow = makeSettingsWindow(models: models)
@@ -14,8 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
-        panel = SearchPanel(model: model)
-        models.onReady = { [model] reload in model.prepareSmartSearch(reload: reload) }
+        panel = SearchPanel(model: model) { [weak self] in self?.openSettings() }
+        models.onReady = { [weak model] reload in model?.prepareSmartSearch(reload: reload) }
         addStatusItem()
         if SmartSearchSetting.isOn { models.start() }  // fetches files a newer TinyFind needs, or a download that was cut short
         registerHotKey()

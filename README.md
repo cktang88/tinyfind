@@ -85,7 +85,7 @@ TinyFind also has a menu bar icon with Open, Settings and Quit. To use <kbd>⌥<
 
 Remember what a file says but not its name? Turn on **Described search** in Settings. TinyFind downloads two models from Hugging Face (743 MB), each checked against a pinned SHA-256: minishlab's blink-8M and LiquidAI's [LFM2.5-ColBERT-350M](https://huggingface.co/LiquidAI/LFM2.5-ColBERT-350M) ([LFM Open License v1.0](https://huggingface.co/LiquidAI/LFM2.5-ColBERT-350M/blob/main/LICENSE)).
 
-Then press <kbd>Tab</kbd> or click the button at the end of the search bar to switch to describing, and describe the file. Or start a search with <kbd>?</kbd>:
+Click **Describe** at the right end of the search bar to open Settings if setup is incomplete. Once the models are ready, click **Describe** or press <kbd>Tab</kbd> and describe the file. Or start a search with <kbd>?</kbd>:
 
 ```
 ?paper that mentions bitter lesson

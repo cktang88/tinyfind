@@ -12,7 +12,7 @@ final class SearchPanel: NSPanel {
     private var hidOnPress = false
     private var selectionWatch: AnyCancellable?
 
-    init(model: SearchModel) {
+    init(model: SearchModel, openSettings: @escaping () -> Void) {
         self.model = model
         // A see-through window the size of SearchView, which draws the rounded panel inside it.
         super.init(contentRect: .zero, styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
@@ -25,7 +25,7 @@ final class SearchPanel: NSPanel {
         backgroundColor = .clear
         isOpaque = false
         hasShadow = false  // SearchView draws it, so it follows the panel as it grows
-        let host = NSHostingView(rootView: SearchView(model: model))
+        let host = NSHostingView(rootView: SearchView(model: model, models: model.models, openSettings: openSettings))
         host.sizingOptions = []  // a fixed size: the panel grows inside it, see SearchView
         contentView = host
         setContentSize(SearchView.biggest)
@@ -116,7 +116,7 @@ final class SearchPanel: NSPanel {
         case (kVK_UpArrow, []): model.move(-1)
         case (kVK_Return, []), (kVK_Return, [.command]): model.open(inFinder: modifiers == [.command])
         case (kVK_ANSI_Y, [.command]): togglePreview()
-        case (kVK_Tab, []) where model.mode.showsSwitch: model.toggleMode()
+        case (kVK_Tab, []) where model.mode.canDescribe: model.selectMode(describing: !model.describing)
         case (kVK_Escape, []) where isPreviewing: QLPreviewPanel.shared().orderOut(nil)
         case (kVK_Escape, []): hide(restoreFocus: true)
         default: return event

@@ -8,10 +8,11 @@ import UniformTypeIdentifiers
 struct SearchView: View {
     static let biggest = CGSize(width: 680 + 80, height: 60 + 1 + listHeight(rows: 9) + 1 + 34 + 80)
     @ObservedObject var model: SearchModel
+    @ObservedObject var models: ModelSetup
+    let openSettings: () -> Void
     @FocusState private var typing: Bool
-    @AppStorage(SmartSearchSetting.key) private var smartSearchOn = false
 
-    private var mode: SearchMode { SearchMode(smartSearchOn: smartSearchOn, describing: model.describing) }
+    private var mode: SearchMode { model.mode }
 
     /// The typed words. A described search's "?" is not a word.
     private var words: [String] {
@@ -45,6 +46,7 @@ struct SearchView: View {
         .padding(40)  // room for the system shadow, which the window edge would otherwise cut off
         .frame(maxHeight: .infinity, alignment: .top)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in typing = true }
+        .onChange(of: models.canDescribe) { _, _ in model.search() }
     }
 
     private var searchBar: some View {
@@ -59,26 +61,29 @@ struct SearchView: View {
             if words.isEmpty {
                 Text(model.status).font(.callout).foregroundStyle(.tertiary)
             }
-            if mode.showsSwitch {
-                modeSwitch
-            }
+            modeSwitch
         }
         .padding(.horizontal, 18)
         .frame(height: 60)
     }
 
     private var modeSwitch: some View {
-        Button { model.toggleMode() } label: {
-            Image(systemName: model.describing ? "text.bubble.fill" : "textformat")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(model.describing ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
+        let selection = Binding(get: { mode.canDescribe && mode.describing }, set: { describing in
+            if model.selectMode(describing: describing) {
+                typing = true
+            } else {
+                openSettings()
+            }
+        })
+        return Picker("Search mode", selection: selection) {
+            Text("Name").tag(false)
+            Text("Describe").tag(true)
         }
-        .buttonStyle(.plain)
+        .labelsHidden()
+        .pickerStyle(.segmented)
+        .fixedSize()
         .focusable(false)
-        .help(model.describing ? "Describe mode: find a file by what it says. Tab switches to name search."
-                               : "Name mode: find a file by its name. Tab switches to describing it.")
+        .help(models.canDescribe ? "Press Tab to switch between Name and Describe." : "Set up described search in Settings.")
     }
 
     private var resultList: some View {

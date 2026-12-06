@@ -11,7 +11,7 @@ final class SearchModel: ObservableObject {
     private(set) var pickedByMouse = false  // that row is under the mouse, so the list must not scroll to it
     @Published private(set) var status = "Indexing…"
     @Published private(set) var notice: String?  // for described searches, shown while results are not ready
-    @Published var describing = UserDefaults.standard.bool(forKey: "Describing") {
+    @Published private(set) var describing = UserDefaults.standard.bool(forKey: "Describing") {
         didSet {
             UserDefaults.standard.set(describing, forKey: "Describing")
             search()
@@ -21,11 +21,13 @@ final class SearchModel: ObservableObject {
     static let modelFolder = supportFolder.appendingPathComponent("models")
 
     private let index: LiveIndex
+    let models: ModelSetup
     var dismiss: () -> Void = {}  // hides the panel, which owns showing and hiding
     var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
 
-    init(root: String, otherRoots: [String]) {
+    init(root: String, otherRoots: [String], models: ModelSetup) {
+        self.models = models
         index = LiveIndex(root: root, otherRoots: otherRoots, savedFile: Self.supportFolder.appendingPathComponent("index.bin"),
                           modelFolder: Self.modelFolder)
         index.onUpdate = { [weak self] count in
@@ -35,10 +37,13 @@ final class SearchModel: ObservableObject {
         index.start()
     }
 
-    var mode: SearchMode { SearchMode(smartSearchOn: SmartSearchSetting.isOn, describing: describing) }
+    var mode: SearchMode { SearchMode(canDescribe: models.canDescribe, describing: describing) }
 
-    func toggleMode() {
-        if mode.showsSwitch { describing.toggle() }
+    @discardableResult
+    func selectMode(describing: Bool) -> Bool {
+        guard !describing || models.canDescribe else { return false }
+        if self.describing != describing { self.describing = describing }
+        return true
     }
 
     func prepareSmartSearch(reload: Bool) {

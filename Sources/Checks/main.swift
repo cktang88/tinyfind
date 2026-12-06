@@ -449,11 +449,11 @@ check(ModelFiles.all.allSatisfy { $0.url.hasPrefix("https://huggingface.co/") &&
       "every real model download is pinned with a hash and a size")
 
 // Name and described search modes.
-let off = SearchMode(smartSearchOn: false, describing: true)
-check(!off.showsSwitch && off.placeholder == "Search files" && off.description(in: "?tax form") == nil && off.description(in: "tax") == nil,
-      "with described search off, the switch is hidden and every query is a name search")
-var mode = SearchMode(smartSearchOn: true, describing: false)
-check(mode.showsSwitch && mode.placeholder == "Search files by name" && mode.description(in: "tax") == nil, "name mode searches names")
+let unavailable = SearchMode(canDescribe: false, describing: true)
+check(unavailable.placeholder == "Search files" && unavailable.description(in: "?tax form") == nil && unavailable.description(in: "tax") == nil,
+      "when described search is unavailable, every query is a name search even if Describe was selected before")
+var mode = SearchMode(canDescribe: true, describing: false)
+check(mode.placeholder == "Search files by name" && mode.description(in: "tax") == nil, "name mode searches names")
 check(mode.description(in: "?tax form") == "tax form", "a leading ? describes a file in name mode")
 mode.describing.toggle()
 check(mode.placeholder == "Describe a file" && mode.description(in: "tax form") == "tax form" && mode.description(in: "?tax") == "tax",

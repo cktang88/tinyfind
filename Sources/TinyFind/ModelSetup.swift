@@ -16,17 +16,23 @@ final class ModelSetup: ObservableObject {
     var onReady: ((Bool) -> Void)?
     private let folder: URL
     private var download: ModelDownload?
+    private var refreshGeneration = 0
 
     init(folder: URL) {
         self.folder = folder
     }
 
+    var canDescribe: Bool { ready && SmartSearchSetting.isOn }
+
     /// Checks the files off the main thread: hashing the big model takes a moment.
     func refresh() {
+        refreshGeneration += 1
+        let generation = refreshGeneration
         DispatchQueue.global(qos: .userInitiated).async { [folder] in
             let ready = ModelFiles.missing(in: folder).isEmpty
             let bytes = ModelFiles.bytesPresent(in: folder)
             DispatchQueue.main.async {
+                guard self.refreshGeneration == generation else { return }
                 self.ready = ready
                 self.bytesOnDisk = bytes
             }
@@ -56,6 +62,7 @@ final class ModelSetup: ObservableObject {
 
     func remove() {
         ModelFiles.remove(from: folder)
+        ready = false
         refresh()
     }
 
