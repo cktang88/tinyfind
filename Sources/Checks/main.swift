@@ -313,7 +313,11 @@ try! oldFormat.write(to: summariesFile)
 check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "summaries indexed with the old text limit are rebuilt")
 
 let blinkFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TinyFind/models/blink-8M")
+let fixtureModels = URL(fileURLWithPath: root + "/fixture-models")
 if let blink = try? StaticEmbedding(folder: blinkFolder) {
+    try! FileManager.default.createDirectory(at: fixtureModels, withIntermediateDirectories: true)
+    try! FileManager.default.createSymbolicLink(at: fixtureModels.appendingPathComponent(blinkFolder.lastPathComponent),
+                                                 withDestinationURL: blinkFolder)
     // Token ids and similarities from Python model2vec 0.10.0 (StaticModel.encode), with unknown tokens removed.
     let expectedIDs: [String: [Int]] = [
         "Café résumé naïve": [16439, 13063, 15564],
@@ -390,9 +394,12 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
 
     let storyFiles = [root + "/stories/Time Travel.txt", root + "/stories/History of Fiction.txt", storyPath]
         .map { ($0, newer, false) }
-    check(firstRun.search("time travel fiction", among: storyFiles)?.first == storyPath,
-          "time travel fiction finds Workshop Chronicle using a genre late in the PDF")
-    let withoutFiction = firstRun.search("time travel without fiction", among: storyFiles)
+    let blinkOnlySearch = try! SmartSearch(modelFolder: fixtureModels, home: root)
+    check(blinkOnlySearch.search("time travel fiction", among: storyFiles)?.first == storyPath,
+          "first-pass search finds Workshop Chronicle using a genre late in the PDF")
+    check(firstRun.search("time travel fiction", among: storyFiles)?.contains(storyPath) == true,
+          "the late-genre PDF remains in the final search results")
+    let withoutFiction = blinkOnlySearch.search("time travel without fiction", among: storyFiles)
     check(withoutFiction == [storyFiles[0].0], "an exclusion also finds words late in a PDF")
 } else {
     print("skip blink-8M checks: no model in \(blinkFolder.path) (turn on described search in Settings)")
@@ -430,7 +437,9 @@ check(SecondPass.withinCap(encoded, maxDocuments: 1).keys.sorted() == ["/x/b.txt
       && SecondPass.withinCap(encoded).count == 2, "the least recently used document vectors are dropped past the cap")
 
 let colbertFolder = blinkFolder.deletingLastPathComponent().appendingPathComponent("lfm2.5-colbert")
+var testedColBERT = false
 if let colbert = try? ColBERT(folder: colbertFolder) {
+    testedColBERT = true
     let bank = Candidate(path: root + "/bank.txt", label: "Bank.txt", modified: newer) {
         "Monthly bank statement. Deposits, withdrawals, international transactions, and ending balance."
     }
@@ -462,6 +471,19 @@ if let colbert = try? ColBERT(folder: colbertFolder) {
           "a changed file is encoded again and a deleted one is dropped from the saved vectors")
 } else {
     print("skip LFM2.5-ColBERT checks: no model in \(colbertFolder.path) (turn on described search in Settings)")
+}
+
+if testedColBERT, FileManager.default.fileExists(atPath: fixtureModels.path) {
+    try! FileManager.default.createSymbolicLink(at: fixtureModels.appendingPathComponent(colbertFolder.lastPathComponent),
+                                                 withDestinationURL: colbertFolder)
+    let description = "internet statement"
+    make("billing/Member notice.txt", "The museum's mission statement and updated opening hours are available on the internet.")
+    make("billing/Service invoice.txt", "Home internet bill. Broadband internet service, monthly charges, amount due, and payment date.")
+    let notice = root + "/billing/Member notice.txt"
+    let invoice = root + "/billing/Service invoice.txt"
+    let described = try! SmartSearch(modelFolder: fixtureModels, home: root)
+    check(described.search(description, among: [(notice, newer, false), (invoice, older, false)]) == [invoice, notice],
+          "described search ranks the relevant invoice ahead of a notice containing both query words")
 }
 
 let d1Folder = blinkFolder.deletingLastPathComponent().appendingPathComponent("d1-2b")

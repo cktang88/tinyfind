@@ -80,7 +80,7 @@ public struct FirstPass {
     }
 
     /// Keep the ranked order within each group. Git repo entries are based on paths alone.
-    static func prioritizingWordCoverage(_ order: [Int], wanted: Set<UInt64>, in files: [FileSummary]) -> [Int] {
+    private static func prioritizingWordCoverage(_ order: [Int], wanted: Set<UInt64>, in files: [FileSummary]) -> [Int] {
         guard wanted.count > 1 else { return order }
         var complete: [Int] = [], other: [Int] = []
         for i in order {
