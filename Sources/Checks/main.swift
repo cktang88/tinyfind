@@ -224,6 +224,9 @@ let inRepo = FileSummary(modified: newer, inRepo: true, words: stems(in: "budget
 let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.6, 0.8])
 check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
 check(FirstPass.rankBySimilarity([1, 0], [inRepo, outside]) == [1], "files in git repos are left out of the similarity list")
+let weak = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.02, 0.9998])
+check(FirstPass.rankBySimilarity([1, 0], [weak, outside]) == [1], "very weak semantic matches are omitted")
+check(FirstPass.rankByWords(Set(stems(in: "budget")), [weak]) == [0], "a real word match can still rank when its semantic score is low")
 let common = FileSummary(modified: newer, inRepo: false, words: stems(in: "receipt new"), vector: [])
 let rare = FileSummary(modified: older, inRepo: false, words: stems(in: "tire"), vector: [])
 check(FirstPass.rankByWords(Set(stems(in: "receipt for new tires")), [common, common, common, rare]).first == 3,
@@ -298,6 +301,34 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
     secondRun.save(to: summariesFile)
     let afterChange = SavedSummaries.load(from: summariesFile, dimension: blink.dimension)
     check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer, "a changed file is read again and a deleted one is dropped")
+
+    make("exclude/resume.txt", "2025 resume for a backend engineer who only needed just one reference.")
+    make("exclude/resume-engineer.txt", "Resume for a backend engineer at SURGE with engineering experience.")
+    make("exclude/resume-surge.txt", "Resume for a backend engineer.")
+    let accepted = root + "/exclude/resume.txt"
+    let candidates = [accepted, root + "/exclude/resume-engineer.txt", root + "/exclude/resume-surge.txt"]
+        .map { ($0, newer, false) }
+    let exclusionQueries = [
+        "resume WiThOuT Surge", "resume without mentioning surge", "resume except surge", "resume except for surge",
+        "resume without any mention of surge", "resume not containing surge", "resume does not mention surge",
+        "resume excluding surge", "resume exclude surge", "resume omit surge", "resume leave out surge",
+        "resume other than surge", "resume but not surge", "resume not surge", "resume no surge",
+        "resume no mention of surge", "resume do not include surge", "resume don't mention surge",
+        "resume don’t contain surge", "resume doesn't include surge", "resume minus surge", "resume -surge", "-surge resume",
+        "latest resume except surge", "resume other than surge last year",
+    ]
+    for query in exclusionQueries {
+        check(firstRun.search(query, among: candidates) == [accepted],
+              "\(query) excludes the word in both file contents and the name")
+    }
+    for query in ["resume", "resume not only surge", "resume not just surge", "resume cannot surge", "resume-surge", "resume -2025", "resume -surge-team"] {
+        check(Set(firstRun.search(query, among: candidates) ?? []) == Set(candidates.map { $0.0 }),
+              "\(query) leaves all matching resumes eligible")
+    }
+    check(Set(firstRun.search("resume without engineering", among: candidates) ?? []) == [accepted, root + "/exclude/resume-surge.txt"],
+          "an exclusion does not remove a file containing a different word with the same search stem")
+    check(firstRun.search("latest resume without surge -backend", among: candidates) == [],
+          "described search applies each exclusion before reranking")
 } else {
     print("skip blink-8M checks: no model in \(blinkFolder.path) (turn on described search in Settings)")
 }

@@ -13,6 +13,7 @@ struct SearchView: View {
     @FocusState private var typing: Bool
 
     private var mode: SearchMode { model.mode }
+    private var isReading: Bool { model.notice == .reading }
 
     /// The typed words. A described search's "?" is not a word.
     private var words: [String] {
@@ -27,10 +28,15 @@ struct SearchView: View {
     var body: some View {
         VStack(spacing: 0) {
             searchBar
-            if !words.isEmpty && !waitingForFirstResults {
+            if isReading || (!words.isEmpty && !waitingForFirstResults) {
                 Divider()
-                if model.results.isEmpty {
-                    Text(model.notice ?? "No matches")
+                if isReading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .accessibilityLabel("Reading files")
+                } else if model.results.isEmpty {
+                    Text(model.notice == .modelUnavailable ? "Described search needs its models. Open Settings from the menu bar." : "No matches")
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 64)
                 } else {
@@ -42,7 +48,7 @@ struct SearchView: View {
         }
         .frame(width: 680)
         .modifier(SystemBackground())
-        .animation(.easeOut(duration: 0.15), value: words.isEmpty ? -1 : min(model.results.count, 9))
+        .animation(isReading ? nil : .easeOut(duration: 0.15), value: words.isEmpty ? -1 : min(model.results.count, 9))
         .padding(40)  // room for the system shadow, which the window edge would otherwise cut off
         .frame(maxHeight: .infinity, alignment: .top)
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in typing = true }
@@ -111,7 +117,7 @@ struct SearchView: View {
 
     private var footer: some View {
         HStack(spacing: 16) {
-            Text(model.notice ?? model.status)  // the rows are from the last search until reading ends
+            Text(model.status)
             Spacer()
             KeyHint(key: "↩", label: "Open")
             KeyHint(key: "⌘↩", label: "Show in Finder")

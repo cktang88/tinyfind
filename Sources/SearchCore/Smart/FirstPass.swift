@@ -25,6 +25,7 @@ public struct FirstPass {
     static let listLength = 200
     static let fusionOffset = 60.0
     static let nameBoost = 1.0
+    static let minimumSimilarity: Float = 0.18  // normalized blink cosine, before fusion with word matches
 
     let embedding: StaticEmbedding
 
@@ -76,7 +77,8 @@ public struct FirstPass {
     /// Files outside git repos by cosine similarity to the description.
     public static func rankBySimilarity(_ query: [Float], _ files: [FileSummary]) -> [Int] {
         let scores = files.map { file in zip(file.vector, query).reduce(0) { $0 + $1.0 * $1.1 } }
-        return files.indices.filter { !files[$0].inRepo }.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }.prefix(listLength).map { $0 }
+        return files.indices.filter { !files[$0].inRepo && scores[$0] >= minimumSimilarity }
+            .sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }.prefix(listLength).map { $0 }
     }
 }
 

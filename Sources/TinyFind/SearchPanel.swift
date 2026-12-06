@@ -131,8 +131,9 @@ final class SearchPanel: NSPanel {
 
     /// Plain `orderFront` makes the preview key, and this panel hides as soon as it is not key.
     private func togglePreview() {
+        if isPreviewing { return QLPreviewPanel.shared().orderOut(nil) }
+        guard model.selectedURL != nil else { return }
         let preview = QLPreviewPanel.shared()!
-        if isPreviewing { return preview.orderOut(nil) }
         preview.becomesKeyOnlyIfNeeded = true  // so a click on the preview leaves the keyboard here too
         preview.dataSource = self
         preview.delegate = self

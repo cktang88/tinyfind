@@ -3,6 +3,11 @@ import SearchCore
 
 /// What the window shows. The index does the work on its own queue; this stays on the main thread.
 final class SearchModel: ObservableObject {
+    enum Notice: Equatable {
+        case reading
+        case modelUnavailable
+    }
+
     @Published var query = "" { didSet { search() } }
     @Published private(set) var results: [String] = []
     @Published private(set) var resultsQuery = ""  // what `results` were found for; "" until the first search after `clear`
@@ -10,7 +15,7 @@ final class SearchModel: ObservableObject {
     @Published var selected = 0
     private(set) var pickedByMouse = false  // that row is under the mouse, so the list must not scroll to it
     @Published private(set) var status = "Indexing…"
-    @Published private(set) var notice: String?  // for described searches, shown while results are not ready
+    @Published private(set) var notice: Notice?
     @Published private(set) var describing = UserDefaults.standard.bool(forKey: "Describing") {
         didSet {
             UserDefaults.standard.set(describing, forKey: "Describing")
@@ -25,6 +30,7 @@ final class SearchModel: ObservableObject {
     var dismiss: () -> Void = {}  // hides the panel, which owns showing and hiding
     var iconFrames: [Int: CGRect] = [:]  // each row's icon, in window coordinates from the top left
     private var stillMouse = NSPoint.zero  // where the mouse was when rows last moved under it
+    private var searchGeneration = 0
 
     init(root: String, otherRoots: [String], models: ModelSetup) {
         self.models = models
@@ -55,19 +61,22 @@ final class SearchModel: ObservableObject {
     }
 
     func search() {
+        searchGeneration += 1
+        let generation = searchGeneration
         let text = query
         if let description = mode.description(in: text), !description.isEmpty {
-            notice = "Reading files…"
+            notice = .reading
+            if !resultsQuery.isEmpty { show([], for: "") }
             index.smartSearch(description) { [weak self] results in
-                guard let self, text == self.query else { return }
-                self.notice = results == nil ? "Described search needs its model: open Settings from the menu bar icon" : nil
+                guard let self, generation == self.searchGeneration else { return }
+                self.notice = results == nil ? .modelUnavailable : nil
                 self.show(results ?? [], for: text)
             }
             return
         }
         if notice != nil { notice = nil }
         index.search(text) { [weak self] results in
-            guard let self, text == self.query else { return }  // a newer search is on its way
+            guard let self, generation == self.searchGeneration else { return }
             self.show(results, for: text)
         }
     }
