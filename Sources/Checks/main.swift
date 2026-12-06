@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreText
 import Foundation
 import SearchCore
 
@@ -217,9 +219,15 @@ check(cursorIndex.eventID == startID + 200, "the event id moves on once the lost
 
 // Described search's first pass.
 check(stems(in: "tires") == stems(in: "tire") && stems(in: "studies") == stems(in: "study"), "plural words meet their singular")
+check(stems(in: "internet") != stems(in: "international") && stems(in: "internet") != stems(in: "internship")
+      && stems(in: "statement") == stems(in: "statements"), "long words stay distinct while statement matches its plural")
 check(stems(in: "the file about a doc").isEmpty, "filler and short words are not searched")
 check(fused([[1, 2, 3], [3, 4]]) == [3, 1, 2, 4], "fusion favors files in both lists, then keeps first-seen order on ties")
 let older = Date(timeIntervalSince1970: 1_000_000), newer = Date(timeIntervalSince1970: 2_000_000)
+let bankSummary = FileSummary(modified: older, inRepo: false, words: stems(in: "international statement"), vector: [])
+let providerSummary = FileSummary(modified: newer, inRepo: false, words: stems(in: "internet bill"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "internet statement")), [bankSummary, providerSummary]) == [1, 0],
+      "an international statement does not outrank a newer internet bill as a full word match")
 let inRepo = FileSummary(modified: newer, inRepo: true, words: stems(in: "budget tracker"), vector: [1, 0])
 let outside = FileSummary(modified: older, inRepo: false, words: stems(in: "budget"), vector: [0.6, 0.8])
 check(FirstPass.rankByWords(Set(stems(in: "budget tracker")), [inRepo, outside]) == [1, 0], "word matches outside git repos come first")
@@ -234,9 +242,9 @@ check(FirstPass.rankByWords(Set(stems(in: "receipt for new tires")), [common, co
 let inBody = FileSummary(modified: newer, inRepo: false, words: stems(in: "notes resume"), nameWords: stems(in: "notes"), vector: [])
 let inName = FileSummary(modified: older, inRepo: false, words: stems(in: "maria resume"), nameWords: stems(in: "resume"), vector: [])
 check(FirstPass.rankByWords(Set(stems(in: "resume")), [inBody, inName, common]) == [1, 0], "a word in the file name beats the same word in the text")
-let surgeTitle = FileSummary(modified: newer, inRepo: false, words: stems(in: "surge"), nameWords: stems(in: "surge"), vector: [])
-let resumeAtSurge = FileSummary(modified: older, inRepo: false, words: stems(in: "resume surge"), vector: [])
-check(FirstPass.rankByWords(Set(stems(in: "resume surge")), [surgeTitle, resumeAtSurge, inBody, inName, common]).first == 1,
+let foxgladeTitle = FileSummary(modified: newer, inRepo: false, words: stems(in: "foxglade"), nameWords: stems(in: "foxglade"), vector: [])
+let resumeAtFoxglade = FileSummary(modified: older, inRepo: false, words: stems(in: "resume foxglade"), vector: [])
+check(FirstPass.rankByWords(Set(stems(in: "resume foxglade")), [foxgladeTitle, resumeAtFoxglade, inBody, inName, common]).first == 1,
       "both search words beat a rarer single word in a file name")
 
 make("repos/real/.git/HEAD")
@@ -255,6 +263,37 @@ make("code/photo.png", "budget")
 check(FileTextReader().text(at: root + "/code/main.py", maxCharacters: 100) == "total = sum(budget)", "code files are read as text")
 check(FileTextReader().text(at: root + "/code/photo.png", maxCharacters: 100) == nil, "images are not read")
 
+make("stories/Time Travel.txt", "A survey of time travel in physics.")
+make("stories/History of Fiction.txt", "A timeline of fiction publishing.")
+let storyPath = root + "/stories/Workshop Chronicle.pdf"
+do {
+    var page = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let pdf = CGContext(URL(fileURLWithPath: storyPath) as CFURL, mediaBox: &page, nil)!
+    let font = CTFontCreateWithName("Helvetica" as CFString, 12, nil)
+    func drawPage(_ lines: [String]) {
+        pdf.beginPDFPage(nil)
+        for (row, text) in lines.enumerated() {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+            ]))
+            pdf.textPosition = CGPoint(x: 40, y: 750 - row * 16)
+            CTLineDraw(line, pdf)
+        }
+        pdf.endPDFPage()
+    }
+    drawPage(["An inventor discovers time travel and tries to save a friend."])
+    for chapter in 1...4 {
+        drawPage((1...40).map { "Chapter \(chapter), entry \($0): The team gathers in the workshop after sunset." })
+    }
+    drawPage(["Genre: fiction"])
+    pdf.closePDF()
+}
+let storyReader = FileTextReader()
+let opening = storyReader.text(at: storyPath, maxCharacters: FirstPass.textCharacters) ?? ""
+let indexedStory = storyReader.text(at: storyPath, maxCharacters: FirstPass.indexedCharacters) ?? ""
+check(opening.contains("time travel") && !opening.contains("fiction") && indexedStory.contains("Genre: fiction"),
+      "PDF text indexing reaches a genre beyond the opening used by the models")
+
 let summariesFile = URL(fileURLWithPath: root + "/summaries.bin")
 let summaries = [
     "/x/a.txt": FileSummary(modified: older, inRepo: false, words: stems(in: "budget report"), nameWords: stems(in: "a.txt"), vector: [0.5, -0.25]),
@@ -269,9 +308,9 @@ let savedSummaries = try! Data(contentsOf: summariesFile)
 try! savedSummaries.dropLast().write(to: summariesFile)
 check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a cut-short summaries file is not used")
 var oldFormat = savedSummaries
-oldFormat[0] = 0
+oldFormat[0] = 1
 try! oldFormat.write(to: summariesFile)
-check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "a summaries file in an older format is not used")
+check(SavedSummaries.load(from: summariesFile, dimension: 2) == nil, "summaries indexed with the old text limit are rebuilt")
 
 let blinkFolder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/TinyFind/models/blink-8M")
 if let blink = try? StaticEmbedding(folder: blinkFolder) {
@@ -307,47 +346,54 @@ if let blink = try? StaticEmbedding(folder: blinkFolder) {
     check(afterChange?.keys.sorted() == [a] && afterChange?[a]?.modified == newer, "a changed file is read again and a deleted one is dropped")
 
     make("exclude/resume.txt", "2025 resume for a backend engineer who only needed just one reference.")
-    make("exclude/resume-engineer.txt", "Resume for a backend engineer at SURGE with engineering experience.")
-    make("exclude/resume-surge.txt", "Resume for a backend engineer.")
+    make("exclude/resume-engineer.txt", "Resume for a backend engineer at FOXGLADE with engineering experience.")
+    make("exclude/resume-foxglade.txt", "Resume for a backend engineer.")
     let accepted = root + "/exclude/resume.txt"
-    let candidates = [accepted, root + "/exclude/resume-engineer.txt", root + "/exclude/resume-surge.txt"]
+    let candidates = [accepted, root + "/exclude/resume-engineer.txt", root + "/exclude/resume-foxglade.txt"]
         .map { ($0, newer, false) }
     let exclusionQueries = [
-        "resume WiThOuT Surge", "resume without mentioning surge", "resume except surge", "resume except for surge",
-        "resume without any mention of surge", "resume not containing surge", "resume does not mention surge",
-        "resume excluding surge", "resume exclude surge", "resume omit surge", "resume leave out surge",
-        "resume other than surge", "resume but not surge", "resume not surge", "resume no surge",
-        "resume no mention of surge", "resume do not include surge", "resume don't mention surge",
-        "resume don’t contain surge", "resume doesn't include surge", "resume minus surge", "resume -surge", "-surge resume",
-        "latest resume except surge", "resume other than surge last year",
+        "resume WiThOuT Foxglade", "resume without mentioning foxglade", "resume except foxglade", "resume except for foxglade",
+        "resume without any mention of foxglade", "resume not containing foxglade", "resume does not mention foxglade",
+        "resume excluding foxglade", "resume exclude foxglade", "resume omit foxglade", "resume leave out foxglade",
+        "resume other than foxglade", "resume but not foxglade", "resume not foxglade", "resume no foxglade",
+        "resume no mention of foxglade", "resume do not include foxglade", "resume don't mention foxglade",
+        "resume don’t contain foxglade", "resume doesn't include foxglade", "resume minus foxglade", "resume -foxglade", "-foxglade resume",
+        "latest resume except foxglade", "resume other than foxglade last year",
     ]
     for query in exclusionQueries {
         check(firstRun.search(query, among: candidates) == [accepted],
               "\(query) excludes the word in both file contents and the name")
     }
-    for query in ["resume", "resume not only surge", "resume not just surge", "resume cannot surge", "resume-surge", "resume -2025", "resume -surge-team"] {
+    for query in ["resume", "resume not only foxglade", "resume not just foxglade", "resume cannot foxglade", "resume-foxglade", "resume -2025", "resume -foxglade-team"] {
         check(Set(firstRun.search(query, among: candidates) ?? []) == Set(candidates.map { $0.0 }),
               "\(query) leaves all matching resumes eligible")
     }
-    check(Set(firstRun.search("resume without engineering", among: candidates) ?? []) == [accepted, root + "/exclude/resume-surge.txt"],
+    check(Set(firstRun.search("resume without engineering", among: candidates) ?? []) == [accepted, root + "/exclude/resume-foxglade.txt"],
           "an exclusion does not remove a file containing a different word with the same search stem")
-    check(firstRun.search("latest resume without surge -backend", among: candidates) == [],
+    check(firstRun.search("latest resume without foxglade -backend", among: candidates) == [],
           "described search applies each exclusion before reranking")
 
-    make("coverage/Surge.txt", "Platform engineering references and contact information.")
-    make("coverage/Resume 2026.txt", "Built the web platform at Surge while completing an internship.")
+    make("coverage/Foxglade.txt", "Platform engineering references and contact information.")
+    make("coverage/Resume 2026.txt", "Built the web platform at Foxglade while completing an internship.")
     make("coverage/Resume 2024.txt", "Built developer tools and mentored new team members.")
     make("coverage/Resume 2025.txt", "Maintained the billing system and wrote deployment guides.")
-    let coverageFiles = [("Surge.txt", newer), ("Resume 2026.txt", older), ("Resume 2024.txt", newer), ("Resume 2025.txt", newer)]
+    let coverageFiles = [("Foxglade.txt", newer), ("Resume 2026.txt", older), ("Resume 2024.txt", newer), ("Resume 2025.txt", newer)]
         .map { (root + "/coverage/" + $0.0, $0.1, false) }
-    for query in ["resume with surge", "resume surge"] {
+    for query in ["resume with foxglade", "resume foxglade"] {
         let results = firstRun.search(query, among: coverageFiles) ?? []
         check(results.first == coverageFiles[1].0 && Set(results) == Set(coverageFiles.map { $0.0 }),
               "\(query) puts the full word match first and keeps partial word matches")
     }
-    let excludingInternship = firstRun.search("resume with surge without internship", among: coverageFiles) ?? []
+    let excludingInternship = firstRun.search("resume with foxglade without internship", among: coverageFiles) ?? []
     check(Set(excludingInternship) == Set([coverageFiles[0].0, coverageFiles[2].0, coverageFiles[3].0]),
           "an explicit exclusion still removes a full word match and leaves partial matches")
+
+    let storyFiles = [root + "/stories/Time Travel.txt", root + "/stories/History of Fiction.txt", storyPath]
+        .map { ($0, newer, false) }
+    check(firstRun.search("time travel fiction", among: storyFiles)?.first == storyPath,
+          "time travel fiction finds Workshop Chronicle using a genre late in the PDF")
+    let withoutFiction = firstRun.search("time travel without fiction", among: storyFiles)
+    check(withoutFiction == [storyFiles[0].0], "an exclusion also finds words late in a PDF")
 } else {
     print("skip blink-8M checks: no model in \(blinkFolder.path) (turn on described search in Settings)")
 }
@@ -385,6 +431,14 @@ check(SecondPass.withinCap(encoded, maxDocuments: 1).keys.sorted() == ["/x/b.txt
 
 let colbertFolder = blinkFolder.deletingLastPathComponent().appendingPathComponent("lfm2.5-colbert")
 if let colbert = try? ColBERT(folder: colbertFolder) {
+    let bank = Candidate(path: root + "/bank.txt", label: "Bank.txt", modified: newer) {
+        "Monthly bank statement. Deposits, withdrawals, international transactions, and ending balance."
+    }
+    let provider = Candidate(path: root + "/provider.txt", label: "Provider.txt", modified: older) {
+        "Home internet bill. Broadband internet service, monthly charges, amount due, and payment date."
+    }
+    check((try? SecondPass(colbert: colbert).order("internet statement", [bank, provider])) == [1, 0],
+          "the semantic reranker favors the provider bill for internet statement")
     // From the model's tokenizer.json via Hugging Face tokenizers 0.23.3, and sentence-transformers 6.3 in float32.
     check(colbert.tokenIDs(for: "Hello, world! it's 12345 café  \n\n  x") == [36309, 521, 2031, 510, 936, 1090, 730, 10293, 2637, 35499, 767, 509, 730, 3053]
           && colbert.tokenIDs(for: "#   python run") == [512, 861, 64014, 2685], "LFM2.5 tokens match the Python tokenizer, added tokens included")

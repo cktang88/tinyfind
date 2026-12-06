@@ -5,7 +5,7 @@ import Foundation
 /// Name words are not saved: they come from the path again.
 /// Layout: format (8 bytes), vector length (8), count (8), each modified time (8 each), each word count (4 each),
 /// each path length (4 each), then every word (8 each), every vector as 16-bit floats, then the paths.
-private let format: UInt64 = 1
+private let format: UInt64 = 2  // wider keyword window and full word stems
 public enum SavedSummaries {
     public static func save(_ summaries: [String: FileSummary], dimension: Int, to url: URL) {
         let entries = summaries.filter { $0.value.vector.count == dimension }

@@ -5,7 +5,7 @@ import Foundation
 public struct FileSummary: Equatable {
     public let modified: Date
     public let inRepo: Bool
-    let words: [UInt64]  // sorted stems, each packed into one number
+    let words: [UInt64]  // sorted fingerprints of full word stems
     let nameWords: [UInt64]
     let vector: [Float]
 
@@ -21,7 +21,8 @@ public struct FileSummary: Equatable {
 /// The cheap filter over every file: rank by shared words, rank by blink similarity, fuse the two lists, keep the top few.
 public struct FirstPass {
     public static let keep = 50
-    public static let textCharacters = 3000
+    public static let indexedCharacters = 16_000
+    public static let textCharacters = 3_000  // text sent to the similarity models
     static let listLength = 200
     static let fusionOffset = 60.0
     static let nameBoost = 1.0
@@ -40,9 +41,10 @@ public struct FirstPass {
         if inRepo {
             return FileSummary(modified: modified, inRepo: true, words: stems(in: path), nameWords: nameWords, vector: [])
         }
-        let text = prefix(text, Self.textCharacters)
-        return FileSummary(modified: modified, inRepo: false, words: stems(in: path + " " + text), nameWords: nameWords,
-                           vector: embedding.vector(for: path + "\n" + text))
+        let indexed = String(text.prefix(Self.indexedCharacters))
+        let modelText = prefix(indexed, Self.textCharacters)
+        return FileSummary(modified: modified, inRepo: false, words: stems(in: path + " " + indexed), nameWords: nameWords,
+                           vector: embedding.vector(for: path + "\n" + modelText))
     }
 
     /// Indexes of the files that best fit the description, best first.
@@ -113,12 +115,12 @@ public func fused(_ lists: [[Int]]) -> [Int] {
     return firstSeen.sorted { score[$0]! != score[$1]! ? score[$0]! > score[$1]! : order[$0]! < order[$1]! }
 }
 
-/// Lowercase words of 3+ letters or digits, minus filler words, cut to a crude stem of at most 6 characters.
+/// Lowercase words of 3+ letters or digits, minus filler words, with common suffixes removed.
 public func stems(in text: String) -> [UInt64] {
     var stems: [UInt64] = []
     var word: [UInt8] = []
     func finish() {
-        if word.count >= 3, !fillerWords.contains(word) { stems.append(packed(stem(word))) }
+        if word.count >= 3, !fillerWords.contains(word) { stems.append(fingerprint(stem(word))) }
         word = []
     }
     for scalar in text.lowercased().unicodeScalars {
@@ -133,7 +135,7 @@ public func stems(in text: String) -> [UInt64] {
 }
 
 /// "tires" and "tire" meet at "tire"; "studies" at "study".
-func stem(_ word: [UInt8]) -> ArraySlice<UInt8> {
+private func stem(_ word: [UInt8]) -> ArraySlice<UInt8> {
     var word = word
     if word.count > 4 && word.ends(with: "ies") {
         word = word.dropLast(3) + Array("y".utf8)
@@ -144,11 +146,12 @@ func stem(_ word: [UInt8]) -> ArraySlice<UInt8> {
     } else if word.count > 4 && word.ends(with: "ed") {
         word.removeLast(2)
     }
-    return word.prefix(6)
+    return word[...]
 }
 
-func packed(_ stem: ArraySlice<UInt8>) -> UInt64 {
-    stem.reduce(0) { $0 << 8 | UInt64($1) }
+/// FNV-1a has the same value across launches, so the saved index can reuse the fingerprints.
+private func fingerprint(_ stem: ArraySlice<UInt8>) -> UInt64 {
+    stem.reduce(14_695_981_039_346_656_037) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }
 }
 
 private let fillerWords: Set<[UInt8]> = Set("""

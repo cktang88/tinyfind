@@ -18,6 +18,11 @@ final class SelfTest {
     }
 
     func run() {
+        // Model setup publishes its readiness on the main queue after launch.
+        let initialMode = model.mode
+        let initialQuery = model.query
+        check(!model.selectMode(describing: true) && model.mode == initialMode && model.query == initialQuery,
+              "Describe selection leaves mode and query alone before setup is ready")
         Task {
             await steps()
             for (name, values) in timings.sorted(by: { $0.key < $1.key }) {
@@ -72,6 +77,33 @@ final class SelfTest {
         panel.toggle()
         check(!panel.isVisible, "the shortcut hides an open panel even when it lost focus")
         check(model.query.isEmpty && model.results.isEmpty, "hiding the panel forgets the last search, so reopening never shows it")
+        await checkDescribeLoading()
+    }
+
+    private func checkDescribeLoading() async {
+        guard SmartSearchSetting.isOn, await waitUntil(seconds: 5, { self.model.mode.canDescribe }) != nil else {
+            print("SKIP  Describe loading check requires enabled, installed models")
+            return
+        }
+
+        let previousMode = model.describing
+        let previousQuery = model.query
+        defer {
+            model.query = previousQuery
+            model.selectMode(describing: previousMode)
+        }
+
+        model.selectMode(describing: false)
+        model.query = "readme"
+        guard await waitUntil({ self.model.selectedURL != nil }) != nil else {
+            return check(false, "Name search has a selected result before switching to Describe")
+        }
+
+        check(model.selectMode(describing: true) && model.describing && model.query == "readme",
+              "switching to Describe keeps the search text")
+        check(model.notice == .reading, "Describe shows the loading notice immediately")
+        check(model.results.isEmpty && model.selectedURL == nil,
+              "Describe clears Name results and selection while loading")
     }
 
     /// One press of the shortcut must show the panel with the search field taking typing.

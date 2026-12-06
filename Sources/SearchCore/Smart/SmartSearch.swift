@@ -61,7 +61,7 @@ public final class SmartSearch {
                 let file = files[i]
                 if containsAny(excluded, in: label(file.path)) { return false }
                 guard !file.inRepo else { return true }
-                let text = autoreleasepool { reader.text(at: file.path, maxCharacters: FirstPass.textCharacters) ?? "" }
+                let text = autoreleasepool { reader.text(at: file.path, maxCharacters: FirstPass.indexedCharacters) ?? "" }
                 return !containsAny(excluded, in: text)
             }
             guard !isCancelled() else { return nil }
@@ -130,7 +130,7 @@ public final class SmartSearch {
                     found[i] = cached
                     return
                 }
-                let text = inRepo ? "" : autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.textCharacters) ?? "" }
+                let text = inRepo ? "" : autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.indexedCharacters) ?? "" }
                 found[i] = firstPass.summary(path: label(path), text: text, modified: modified, inRepo: inRepo)
             }
         }

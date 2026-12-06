@@ -247,10 +247,10 @@ case "profile":
             _ = add("words, repo file", t)
             return
         }
-        let text = autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.textCharacters) }
+        let text = autoreleasepool { reader.text(at: path, maxCharacters: FirstPass.indexedCharacters) }
         t = add(kind(path, text), t)
         let cut = String(String.UnicodeScalarView((text ?? "").unicodeScalars.prefix(FirstPass.textCharacters)))
-        _ = stems(in: label + " " + cut)
+        _ = stems(in: label + " " + (text ?? ""))
         t = add("words", t)
         _ = embedding.tokenIDs(for: label + "\n" + cut)
         t = add("tokenize", t)

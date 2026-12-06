@@ -91,9 +91,9 @@ Click **Describe** at the right end of the search bar to open Settings if setup 
 ?paper that mentions bitter lesson
 ```
 
-TinyFind reads the start of each file on your Mac and ranks files by shared words and by meaning with blink-8M. It then reorders the best 50 files with LFM2.5-ColBERT on the GPU, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only.
+TinyFind indexes up to 16,000 readable characters from the start of each file. It ranks by shared words and by meaning, using blink-8M on a shorter excerpt. It then reorders the best 50 files with LFM2.5-ColBERT on the GPU, and reads date words: **last week**, **last year**, **this year**, a year like **2025**, and **latest**. It starts reading when it opens and saves what it read, so later it reads only new and changed files. Files in git repos count by their path only.
 
-To skip files that mention a word, try `resume without surge`, `resume not surge`, `resume except for surge`, or `resume -surge`. TinyFind checks the path and the first 3,000 readable characters. Use a separate clause for each word, as in `resume without surge -internship`.
+To skip files that mention a word, try `resume without foxglade`, `resume not foxglade`, `resume except for foxglade`, or `resume -foxglade`. TinyFind checks the path and up to the first 16,000 readable characters. Use a separate clause for each word, as in `resume without foxglade -internship`.
 
 To pick the right file first more often, also convert LiquidAI's d1-2B decision model (downloads about 4 GB, writes 1.6 GB of 8-bit weights, needs macOS 15 and [uv](https://docs.astral.sh/uv/)):
 
