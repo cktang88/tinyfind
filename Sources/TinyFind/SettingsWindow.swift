@@ -19,7 +19,7 @@ private struct SettingsView: View {
         Form {
             Section {
                 Toggle("Described search", isOn: $smartSearch)
-                Text("Find a file by what it says. Downloads \(megabytes(ModelFiles.size)) of models from Hugging Face: blink-8M, and LiquidAI's LFM2.5-ColBERT-350M under the LFM Open License v1.0.")
+                Text("Find a file by what it says. Downloads \(megabytes(ModelFiles.size)) of models from Hugging Face: blink-8M, and LiquidAI's LFM2.5-ColBERT-350M under the LFM Open License v1.0. With llama.cpp installed, it also downloads LiquidAI's d1-2B (\(megabytes(ModelFiles.d1[0].size)), same license) to pick the best of the top 5.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                 if smartSearch {

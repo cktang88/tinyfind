@@ -20,7 +20,7 @@ public final class SmartSearch {
         /#
     private let firstPass: FirstPass
     private let secondPass: SecondPass?  // nil without the converted LFM2.5-ColBERT model: the first pass's order stands
-    private let thirdPass: ThirdPass?  // nil without the converted d1-2B model: the second pass's order stands
+    private let thirdPass: ThirdPass?  // nil without the d1-2B GGUF or llama-server: the second pass's order stands
     private let home: String
     private let reader = FileTextReader()
     private var summaries: [String: FileSummary] = [:]

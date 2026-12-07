@@ -35,6 +35,13 @@ public enum ModelFiles {
 
     public static let size = all.map(\.size).reduce(0, +)
 
+    /// LiquidAI's d1-2B, which llama.cpp runs: downloaded after the others, and only when llama-server is installed.
+    public static let d1 = [
+        ModelFile(path: "d1-2b/d1-2B-Q8_0.gguf",
+                  url: "https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/4a181094d1b6addfaa3a0956f78e7ab2aa406a0c/d1-2B-Q8_0.gguf",
+                  sha256: "073313d92b53b0ac8193db6e906cb3c78a98183d244b15b7b8f5426115c6738c", size: 1_846_240_576),
+    ]
+
     /// Files that are not in `folder` with the right size and hash.
     public static func missing(in folder: URL, _ files: [ModelFile] = all) -> [ModelFile] {
         files.filter { !matches(folder.appendingPathComponent($0.path), $0) }

@@ -26,7 +26,7 @@ Press <kbd>⌘</kbd> <kbd>Space</kbd>, type, hit <kbd>Return</kbd>.
 - 🧠 **Learns.** Among similarly matching results, the ones you open often and recently rank higher.
 - 🧹 **No clutter.** Skips hidden files, `node_modules`, build folders and `.gitignore` matches.
 - 🪶 **Tiny.** About 1k lines of Swift and 55 MB of memory.
-- 🔒 **Private.** Never goes online, except to download the model when you turn on described search. No dependencies.
+- 🔒 **Private.** Never goes online, except to download the models when you turn on described search. No dependencies, apart from llama.cpp for d1's pick.
 
 ## 🤔 Why not Spotlight?
 
@@ -95,13 +95,7 @@ TinyFind indexes up to 16,000 readable characters from the start of each file. I
 
 To skip files that mention a word, try `resume without foxglade`, `resume not foxglade`, `resume except for foxglade`, or `resume -foxglade`. TinyFind checks the path and up to the first 16,000 readable characters. Use a separate clause for each word, as in `resume without foxglade -internship`.
 
-To pick the right file first more often, also convert LiquidAI's d1-2B decision model (downloads about 4 GB, writes 1.6 GB of 8-bit weights, needs macOS 15 and [uv](https://docs.astral.sh/uv/)):
-
-```sh
-uv run --with torch --with torchvision --with transformers==5.23.0 --with coremltools==9.0 --with safetensors scripts/convert-d1.py
-```
-
-TinyFind then shows d1 the start of the best 5 files and orders them by its pick. On an M4 Pro this adds about 1 second to a search (up to 3 for long files), and TinyFind uses about 5 GB more memory once it has run.
+To pick the right file first more often, install [llama.cpp](https://github.com/ggml-org/llama.cpp) (`brew install llama.cpp`). TinyFind then also downloads LiquidAI's [d1-2B](https://huggingface.co/LiquidAI/d1-2B-GGUF) decision model (1.8 GB, same license and pinned SHA-256) and runs it with llama.cpp's `llama-server`, on 127.0.0.1 only. It shows d1 the start of the best 5 files and orders them by its pick. On an M2 this adds about 1 second to a search with short files, and up to 5 for long ones. The server uses up to about 2 GB while you search, most of it the model file mapped from disk, and unloads the model after 5 minutes without a described search.
 
 ## 🛠️ Development
 
