@@ -77,6 +77,36 @@ make("code/src/source.c")
 make("code/other/source.c")
 index.refresh([root])
 check(names("src").filter { $0 == "source.c" }.count == 2, "a loose name match counts even when a folder above holds the word")
+make("Notes/zuck is the only man with zero sunk cost bias and it is extra.txt")
+index.refresh([root])
+check(!names("klara").contains("zuck is the only man with zero sunk cost bias and it is extra.txt"),
+      "a loose match must be compact: letters scattered across a long name do not match")
+check(FileIndex.missingCosts([3, 1], names: 30).allSatisfy { $0 == nil },
+      "words about as rare as each other must all match")
+let costs = FileIndex.missingCosts([2, 40_000, 30_000, 900], names: 650_000)
+check(costs[0] == nil && costs[1]! < costs[3]! && costs[3]! < 1000,
+      "a word 4 times as common as the rarest may be missing, the more common the cheaper")
+for i in 0..<30 { make("Notes/the plan \(i).txt") }
+make("Notes/Klara essay.docx")
+make("Notes/the zero sunk cost and klaxon area.txt")
+index.refresh([root + "/Notes"])
+check(names("klara the").first == "Klara essay.docx",
+      "a rare word in the name beats a common word that matches while the rare one only matches loosely")
+// The files from a real "klara and the sun" search: one name holds the rare word, the rest only common ones.
+for name in ["rohit on X Zuck is the only man with zero sunk cost bias and it's extra.txt",
+             "Okara on X Today we're introducing the world's first AI CMO.txt",
+             "Klaas on X never say career break or unemployed just slap one of these.txt",
+             "Rebecca Sun Resume.pdf", "Sun Ray Resume.pdf", "Xinglong Sun Resume.pdf", "sun.jpg", "light-sun.ts",
+             "Sunday plans.txt", "sunset.png", "The Brothers Sun.txt", "sunflower.jpg", "Sun Valley trip.txt"] {
+    make("Notes/" + name)
+}
+for i in 0..<15 { make("Notes/notes and ideas \(i).txt") }
+make("Notes/Klara Essay Contest Japanese Game Show.docx")
+index.refresh([root + "/Notes"])
+check(Set(names("klara and the sun").prefix(2)) == ["Klara Essay Contest Japanese Game Show.docx", "Klara essay.docx"],
+      "klara and the sun: the names with the rare word come first, though they lack the common words")
+check(names("sun resume").count == 3 && names("sun resume").allSatisfy { $0.contains("Sun") && $0.contains("Resume") },
+      "words about as common as each other must still all match")
 
 make("Documents/new report.txt")
 try! FileManager.default.removeItem(atPath: root + "/Documents/old")

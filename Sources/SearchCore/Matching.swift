@@ -33,18 +33,23 @@ func find(_ word: [UInt8], in key: Key) -> Int? {
 }
 
 /// What a loose match costs: each jump over other letters costs as much as a typo, and letters that start
-/// a word earn a little back, like fzf. Nil if the word's letters are not all in the name in order.
+/// a word earn a little back, like fzf. Nil if the word's letters are not all in the name in order within
+/// `looseSpan` times the word's length: letters scattered across a long name ("k…l…a…r…a" over a whole sentence)
+/// are not the word abbreviated, and a short word would otherwise match nearly every long name.
 /// Tries every place the first letter appears, so "rdme" in "random readme" uses "readme".
 func fuzzyCost(_ word: [UInt8], in key: Key) -> Int? {
     var best: Int?
     for start in key.indices where key[start] == word[0] {
-        guard let cost = fuzzyCost(word, in: key, from: start) else { break }  // a later start has fewer letters left
-        best = min(best ?? cost, cost)
+        guard let (cost, span) = fuzzyCost(word, in: key, from: start) else { break }  // a later start has fewer letters left
+        if span <= looseSpan * word.count { best = min(best ?? cost, cost) }
     }
     return best
 }
 
-private func fuzzyCost(_ word: [UInt8], in key: Key, from start: Int) -> Int? {
+let looseSpan = 2
+
+/// The cost and how many name letters the match spans, from the first letter to the last.
+private func fuzzyCost(_ word: [UInt8], in key: Key, from start: Int) -> (cost: Int, span: Int)? {
     var cost = 0
     var matched = 0
     var last = start - 1
@@ -54,7 +59,7 @@ private func fuzzyCost(_ word: [UInt8], in key: Key, from start: Int) -> Int? {
         last = k
         matched += 1
     }
-    return matched == word.count ? cost : nil
+    return matched == word.count ? (cost, last - start + 1) : nil
 }
 
 let typoCost = 300
