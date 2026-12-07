@@ -32,7 +32,9 @@ public struct EncodedDocument: Equatable {
     var bytes: Int { vectors.count * 2 + text.utf8.count }
 }
 
-/// Orders the first pass's files by LFM2.5-ColBERT MaxSim, then applies the date words in the description.
+/// Orders the first pass's files by LFM2.5-ColBERT MaxSim fused with the first pass's own order, then applies the date words.
+/// MaxSim sees only the start of each file and weighs every query word alike, so it refines the first pass rather than
+/// replacing it: a file the first pass found by a rare word deep in its text keeps that evidence.
 /// Each file is encoded once and kept until it changes, in memory and on disk, up to a size cap. Call from one queue at a time.
 public final class SecondPass {
     static let documentCharacters = 2000  // the model's 512-token limit still cuts most texts
@@ -47,14 +49,21 @@ public final class SecondPass {
         self.colbert = colbert
     }
 
-    /// Indexes of the candidates, best first. Without `today`, date words are ignored.
+    /// Indexes of the candidates, best first. `candidates` come in the first pass's order, best first; ties after fusion
+    /// go to MaxSim's order. Without `today`, date words are ignored.
     public func order(_ description: String, _ candidates: [Candidate], today: Date? = Date()) throws -> [Int] {
         let query = try colbert.queryVectors(description)
         let documents = try encode(candidates)
-        let scores = documents.map { ColBERT.maxSim(query, tokenVectors($0.vectors)) }
-        let byScore = candidates.indices.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
-        guard let today, let rule = DateRule(description, today: today) else { return byScore }
-        return rule.reorder(byScore, modified: { candidates[$0].modified }, text: { documents[$0].text })
+        let combined = Self.combined(documents.map { ColBERT.maxSim(query, tokenVectors($0.vectors)) })
+        guard let today, let rule = DateRule(description, today: today) else { return combined }
+        return rule.reorder(combined, modified: { candidates[$0].modified }, text: { documents[$0].text })
+    }
+
+    /// The candidates' indexes, best first, from their MaxSim scores and their place in the first pass's order
+    /// (the candidates' own order), by reciprocal rank fusion. A tie goes to MaxSim's order.
+    public static func combined(_ scores: [Float]) -> [Int] {
+        let byScore = scores.indices.sorted { scores[$0] != scores[$1] ? scores[$0] > scores[$1] : $0 < $1 }
+        return fused([byScore, Array(scores.indices)])
     }
 
     /// Keeps a saved copy only if it is from this format; otherwise files are encoded again.

@@ -417,6 +417,29 @@ check(reorder("taxes 2025") == [2, 3, 0, 1, 4, 5], "a year matches the edit year
 check(reorder("latest resume") == [0, 4, 1, 3, 2, 5], "latest sorts only the top 5 newest first")
 check(reorder("resume for a backend role") == nil, "no date words, no date rule")
 
+let deepMatch = String(repeating: "Contest rules and the judging schedule for every entrant. ", count: 60)
+    + "This essay is about Klara and the Sun by Kazuo Ishiguro." + String(repeating: " Closing remarks.", count: 40)
+let shown = excerpt(deepMatch, around: Set(stems(in: "klara and the sun")), characters: 2000)
+check(shown.unicodeScalars.count <= 2000 && shown.hasPrefix("Contest rules") && shown.contains("Klara and the Sun"),
+      "d1 sees the start of a long file and the passage with the description's words")
+// A real "klara and the sun" search: the first pass put the essay (0) first, as the only file with the rare word.
+// MaxSim put it 7th, behind six files the first pass ranked 10th to 15th, and alone it showed them first.
+var maxSims = [Float](repeating: 0, count: 50)
+for i in maxSims.indices {
+    if i == 0 {
+        maxSims[i] = 20
+    } else if (10...15).contains(i) {
+        maxSims[i] = Float(40 - i)
+    } else {
+        maxSims[i] = Float(10 - i % 10) / 2
+    }
+}
+check(SecondPass.combined(maxSims).first == 0 && SecondPass.combined([1, 2]) == [1, 0],
+      "MaxSim refines the first pass rather than replacing it, and a tie goes to MaxSim")
+check(excerpt("short note", around: Set(stems(in: "note")), characters: 2000) == "short note"
+      && excerpt(deepMatch, around: Set(stems(in: "zebra")), characters: 300) == String(deepMatch.prefix(300)),
+      "a text that fits, or has no matching word past its start, is shown from the start")
+
 let halfOnes = [UInt16](repeating: 0x3C00, count: 128)  // 1.0 as a 16-bit float
 let encoded = [
     "/x/a.txt": EncodedDocument(modified: older, used: older, text: "Tax year 2025", vectors: halfOnes),

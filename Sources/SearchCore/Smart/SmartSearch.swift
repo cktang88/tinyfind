@@ -71,7 +71,7 @@ public final class SmartSearch {
         guard let secondPass, !top.isEmpty, !isCancelled() else { return top.map(\.path) }
         let candidates = top.map { file in
             Candidate(path: file.path, label: label(file.path), modified: file.modified) { [reader] in
-                autoreleasepool { reader.text(at: file.path, maxCharacters: FirstPass.textCharacters) ?? "" }
+                autoreleasepool { reader.text(at: file.path, maxCharacters: FirstPass.indexedCharacters) ?? "" }
             }
         }
         guard let order = try? secondPass.order(positive, candidates) else { return top.map(\.path) }
