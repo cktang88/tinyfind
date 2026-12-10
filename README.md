@@ -44,17 +44,22 @@ TinyFind keeps its own small index of file names. It never sends your searches a
 
 ## 📦 Install
 
-Turn off **Show Spotlight search** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight to free up <kbd>⌘</kbd> <kbd>Space</kbd> for TinyFind.
+Download [TinyFind.zip](https://github.com/cktang88/tinyfind/releases/latest/download/TinyFind.zip) from the [latest release](https://github.com/cktang88/tinyfind/releases/latest), unzip it, and move `TinyFind.app` to Applications. Or install it with Homebrew:
 
 ```sh
 brew trust --cask cktang88/tap/tinyfind
 brew install --cask cktang88/tap/tinyfind
-open /Applications/TinyFind.app
 ```
 
-TinyFind is not notarized by Apple, so macOS blocks the first open. Open System Settings → Privacy & Security and click **Open Anyway**.
+TinyFind is not notarized by Apple, so macOS blocks the first open. Open System Settings → Privacy & Security and click **Open Anyway**. Then turn off **Show Spotlight search** in System Settings → Keyboard → Keyboard Shortcuts → Spotlight to free up <kbd>⌘</kbd> <kbd>Space</kbd> for TinyFind.
 
-If you installed TinyFind with Homebrew before 0.6.3, run `brew uninstall --formula tinyfind` first. Or build it yourself:
+GitHub builds each release from its tag. To check that your zip came from this source:
+
+```sh
+gh attestation verify TinyFind.zip --repo cktang88/tinyfind
+```
+
+Or build it yourself:
 
 ```sh
 git clone https://github.com/cktang88/tinyfind.git && cd tinyfind
