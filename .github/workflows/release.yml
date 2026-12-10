@@ -47,7 +47,8 @@ jobs:
           security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$SIGNING_P12_PASSWORD" -T /usr/bin/codesign
           rm "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain" > /dev/null
-          codesign --force --sign "TinyFind Local Signing" --keychain "$keychain" TinyFind.app
+          security list-keychains -d user -s "$keychain"  # codesign only looks in keychains on this list
+          codesign --force --sign "TinyFind Local Signing" TinyFind.app
           security delete-keychain "$keychain"
 
       - name: Zip
