@@ -26,9 +26,10 @@ jobs:
           for arch in arm64 x86_64; do
             swift build -c release --product TinyFind --triple "$arch-apple-macosx14.0" --scratch-path ".build-$arch"
           done
-          mkdir -p TinyFind.app/Contents/MacOS
+          mkdir -p TinyFind.app/Contents/MacOS TinyFind.app/Contents/Resources
           lipo -create .build-arm64/release/TinyFind .build-x86_64/release/TinyFind -output TinyFind.app/Contents/MacOS/TinyFind
           cp Resources/Info.plist TinyFind.app/Contents/
+          cp Resources/AppIcon.icns TinyFind.app/Contents/Resources/
 
       # With the secret, sign with the same key every release so macOS keeps TinyFind's folder access.
       - name: Sign
